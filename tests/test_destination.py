@@ -65,59 +65,6 @@ def rows() -> list[dict[str, Any]]:
 
 
 @pytest.mark.usefixtures("load_package_state")
-@pytest.mark.parametrize(
-    ("write_disposition", "expected_mode"),
-    [
-        ("append", "append"),
-        ("replace", "overwrite"),
-    ],
-)
-def test_write_disposition_selects_upload_mode(
-    server: FakeServer,
-    write_parquet: Callable[..., str],
-    rows: list[dict[str, Any]],
-    write_disposition: TWriteDisposition,
-    expected_mode: str,
-) -> None:
-    sink(write_parquet(rows), table_schema("contacts", write_disposition), config=make_config())
-
-    upload = server.uploads[0]
-    assert upload.endpoint == "upload"
-    assert upload.params["mode"] == expected_mode
-
-
-def test_replace_only_replaces_the_first_file_of_a_load(
-    server: FakeServer,
-    write_parquet: Callable[..., str],
-    rows: list[dict[str, Any]],
-    load_package_state: dict[str, Any],
-) -> None:
-    for part in range(3):
-        sink(
-            write_parquet(rows, f"part{part}"),
-            table_schema("deals", "replace"),
-            config=make_config(),
-        )
-
-    assert [upload.params["mode"] for upload in server.uploads] == [
-        "overwrite",
-        "append",
-        "append",
-    ]
-    assert load_package_state["replaced_tables"] == ["deals"]
-
-
-@pytest.mark.usefixtures("load_package_state")
-def test_replace_bookkeeping_is_per_table(
-    server: FakeServer, write_parquet: Callable[..., str], rows: list[dict[str, Any]]
-) -> None:
-    sink(write_parquet(rows, "a"), table_schema("contacts", "replace"), config=make_config())
-    sink(write_parquet(rows, "b"), table_schema("deals", "replace"), config=make_config())
-
-    assert [upload.params["mode"] for upload in server.uploads] == ["overwrite", "overwrite"]
-
-
-@pytest.mark.usefixtures("load_package_state")
 def test_merge_with_dedup_sort_becomes_the_server_cursor(
     server: FakeServer, write_parquet: Callable[..., str], rows: list[dict[str, Any]]
 ) -> None:
@@ -281,15 +228,6 @@ def test_an_existing_table_is_not_recreated(
     assert server.alters == []
 
 
-@pytest.mark.usefixtures("load_package_state")
-def test_replace_skips_the_column_lookup(
-    server: FakeServer, write_parquet: Callable[..., str], rows: list[dict[str, Any]]
-) -> None:
-    sink(write_parquet(rows), table_schema("contacts", "replace"), config=make_config())
-
-    assert server.statements == []
-
-
 def test_schema_lookup_runs_once_per_existing_table_per_load(
     server: FakeServer,
     write_parquet: Callable[..., str],
@@ -406,10 +344,9 @@ def test_wrong_credentials_fail_terminally(
     ("table", "operation"),
     [
         (table_schema("contacts", "append"), "append"),
-        (table_schema("contacts", "replace"), "overwrite"),
         (table_schema("contacts", "merge", primary_key="id"), "upsert"),
     ],
-    ids=["append", "overwrite", "upsert"],
+    ids=["append", "upsert"],
 )
 def test_server_failure_names_the_ingest_operation_and_target(
     server: FakeServer,
@@ -473,21 +410,6 @@ def test_the_parquet_file_is_posted_verbatim(
     assert upload.headers["Content-Type"] == "application/parquet"
     assert upload.params["catalog"] == "lakehouse"
     assert upload.params["schema"] == "raw"
-
-
-@pytest.mark.usefixtures("load_package_state")
-def test_empty_parquet_file_is_still_uploaded(server: FakeServer, tmp_path: Path) -> None:
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
-    path = tmp_path / "empty.parquet"
-    pq.write_table(pa.table({"id": pa.array([], type=pa.int64())}), path)
-
-    sink(str(path), table_schema("contacts", "replace"), config=make_config())
-
-    upload = server.uploads[0]
-    assert upload.rows == []
-    assert upload.params["mode"] == "overwrite"
 
 
 @pytest.mark.usefixtures("load_package_state")

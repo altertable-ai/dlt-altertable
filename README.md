@@ -75,7 +75,7 @@ print(pipeline.dataset().contacts.arrow())
 | Disposition | Behavior |
 | --- | --- |
 | `append` | Adds rows. |
-| `replace` | Recreates the table, then appends subsequent files. |
+| `replace` | Stages every file, then replaces the rows of the table and its child tables in one transaction. |
 | `merge` | Upserts by `primary_key`; supports child tables and `hard_delete`. |
 
 Merge requires a non-nullable primary key. In the example, `dedup_sort` keeps the highest
@@ -96,12 +96,10 @@ Flat merges without `hard_delete` preserve columns absent from incoming files.
 Use `columns={"deleted": {"hard_delete": True}}` to delete records and their children
 ([dlt deletion rules](https://dlthub.com/docs/general-usage/merge-loading#delete-records)).
 
-Append and replace commit one file at a time. Retried appends can duplicate rows. Do not set
-`LOAD__PARALLELISM_STRATEGY=parallel`: replacement requires sequential files per table.
+Append commits one file at a time, so retried appends can duplicate rows. A failed replace leaves
+the previous rows in place until the resumed load commits.
 
 ## Partitioning and sorting
-
-Partition and sort hints require `append` or `merge`:
 
 ```python
 from dlt_altertable import altertable_adapter, altertable_partition
@@ -114,15 +112,16 @@ resource = altertable_adapter(
 pipeline.run(resource)
 ```
 
-Pass `partition=[]` to reset. Sort keys apply only to new tables: appends write sorted files that
-filters on those keys can skip, and upserts write unsorted files until compaction sorts them.
+Pass `partition=[]` to reset. Sort keys apply only to new tables: appends and replaces write sorted
+files that filters on those keys can skip, and upserts write unsorted files until compaction sorts
+them.
 Directions are `asc` (default) or `desc`.
 
 ## Descriptions
 
 Table and column `description` hints, such as `columns={"id": {"description": "Order id"}}`,
 become comments in the Altertable catalog. Column comments track changes. Table comments are
-set on create or replace.
+set when the table is created.
 
 ## Performance
 
@@ -159,7 +158,7 @@ Use `refresh="drop_data"` to clear their rows and reset their state while preser
 
 - Fresh runners restore incremental state with the same pipeline name, catalog, and schema.
   Persist `pipelines_dir` to resume unfinished loads.
-- Keep the one-hour upload timeout: a timed-out request can still complete on the server.
+- Keep the one-hour request timeout: a timed-out request can still complete on the server.
 
 ## Develop
 

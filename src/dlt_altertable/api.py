@@ -12,7 +12,7 @@ from dlt_altertable.configuration import AltertableClientConfiguration
 from dlt_altertable.exceptions import TRANSPORT_ERRORS, make_database_exception
 
 UPLOAD_TIMEOUT = (30, 3600)
-QUERY_TIMEOUT = (10, 300)
+QUERY_TIMEOUT = (10, 3600)
 UPLOAD_WRITE_BLOCK_BYTES = 1 << 20
 LOADER_WORKERS = 20
 

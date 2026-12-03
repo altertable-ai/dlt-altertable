@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import dlt
 import pyarrow as pa
@@ -18,13 +18,11 @@ from dlt.destinations.impl.destination.factory import destination as CustomDesti
 
 from dlt_altertable import api as altertable_api
 from dlt_altertable.configuration import DATASET_NAME_HINT, AltertableClientConfiguration
-from dlt_altertable.table_schema import aligned_parquet, apply_descriptions, create_or_evolve_table
+from dlt_altertable.table_schema import aligned_parquet, create_or_evolve_table
 
 if TYPE_CHECKING:
     from dlt_altertable.job_client import AltertableJobClient
 
-
-type IngestMode = Literal["append", "overwrite", "upsert"]
 
 DEFAULT_UPLOAD_FILE_SIZE_BYTES = 128 * 1024**2
 NANOSECOND_TIMESTAMP_PRECISION = 9
@@ -82,16 +80,6 @@ def upsert_params(table: TTableSchema, *, allow_hard_delete: bool = False) -> di
     return params
 
 
-def upload_mode(table: TTableSchema, table_already_replaced: bool) -> IngestMode:
-    if table.get("write_disposition") == "replace" and not table_already_replaced:
-        return "overwrite"
-    return "append"
-
-
-def replaced_tables() -> list[str]:
-    return dlt.current.destination_state().setdefault("replaced_tables", [])
-
-
 def evolved_tables() -> list[str]:
     return dlt.current.destination_state().setdefault("evolved_tables", [])
 
@@ -104,37 +92,30 @@ def _upload(
     upsert = upsert_params(table)
     table_name = cast(str, table["name"])
 
-    already_replaced = replaced_tables()
     already_evolved = evolved_tables()
-    ingest_mode: IngestMode = (
-        "upsert" if upsert is not None else upload_mode(table, table_name in already_replaced)
-    )
-
-    if ingest_mode != "overwrite":
-        parquet_schema = pq.read_schema(parquet_file_path)
-        if table_name not in already_evolved or any(
-            pa.types.is_uint64(field.type) for field in parquet_schema
-        ):
-            if create_or_evolve_table(config, table, parquet_schema):
-                if table_name not in already_evolved:
-                    already_evolved.append(table_name)
+    parquet_schema = pq.read_schema(parquet_file_path)
+    if table_name not in already_evolved or any(
+        pa.types.is_uint64(field.type) for field in parquet_schema
+    ):
+        if create_or_evolve_table(config, table, parquet_schema):
+            if table_name not in already_evolved:
+                already_evolved.append(table_name)
 
     params = {
         "catalog": cast(str, config.catalog),
         "schema": cast(str, config.dataset_name),
         "table": table_name,
     }
-    action = f"{ingest_mode} {config.catalog}.{config.dataset_name}.{table_name}"
+    target = f"{config.catalog}.{config.dataset_name}.{table_name}"
     if upsert is not None:
-        altertable_api.post_parquet(config, "upsert", params | upsert, parquet_file_path, action)
+        altertable_api.post_parquet(
+            config, "upsert", params | upsert, parquet_file_path, f"upsert {target}"
+        )
     else:
-        params["mode"] = ingest_mode
         with aligned_parquet(parquet_file_path, table) as upload_path:
-            altertable_api.post_parquet(config, "upload", params, upload_path, action)
-
-    if ingest_mode == "overwrite":
-        apply_descriptions(config, table)
-        already_replaced.append(table_name)
+            altertable_api.post_parquet(
+                config, "upload", params | {"mode": "append"}, upload_path, f"append {target}"
+            )
 
 
 class altertable(CustomDestination):
