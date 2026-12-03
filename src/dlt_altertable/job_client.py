@@ -54,7 +54,7 @@ from dlt_altertable.table_schema import (
 
 
 class AltertableJobClient(DestinationClient, WithStateSync, WithSqlClient):
-    config: AltertableClientConfiguration
+    config: AltertableClientConfiguration  # ty: ignore[incompatible-mutable-override]
 
     def __init__(
         self,
@@ -323,7 +323,7 @@ class AltertableJobClient(DestinationClient, WithStateSync, WithSqlClient):
             f"WHERE schema_name = {escape_duckdb_literal(schema_name)}" if schema_name else ""
         )
 
-    def get_stored_schema_by_hash(  # ty: ignore[invalid-method-override]
+    def get_stored_schema_by_hash(  # ty: ignore[incompatible-method-override]
         self, version_hash: str
     ) -> StorageSchemaInfo | None:
         return self._stored_schema(f"WHERE version_hash = {escape_duckdb_literal(version_hash)}")
