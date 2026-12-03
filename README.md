@@ -161,7 +161,7 @@ Use `refresh="drop_data"` to clear their rows and reset their state while preser
 uv run --locked pytest
 uv run --locked ruff check .
 uv run --locked ruff format --check .
-uvx ty check src
+uv run --locked ty check src
 ```
 
 Install the Git hooks with `uvx pre-commit install`.
