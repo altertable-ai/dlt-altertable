@@ -35,7 +35,7 @@ from dlt.destinations.utils import (
 
 from dlt_altertable import api as altertable_api
 from dlt_altertable.configuration import DATASET_NAME_HINT, AltertableClientConfiguration
-from dlt_altertable.destination import upsert_params
+from dlt_altertable.destination import is_upsert, upsert_params
 from dlt_altertable.layout import (
     PARTITION_HINT,
     SORT_HINT,
@@ -100,7 +100,8 @@ class AltertableJobClient(DestinationClient, WithStateSync, WithSqlClient):
             if self._requires_staged_merge(table_name):
                 root = get_root_table(self.schema.tables, table_name)
                 chain = self._table_chain(cast(str, root["name"]))
-                upsert_params(cast(TTableSchema, chain[0]), allow_hard_delete=True)
+                if is_upsert(root):
+                    upsert_params(cast(TTableSchema, chain[0]), allow_hard_delete=True)
                 MergeThenDeleteJob.generate_sql(chain, self.sql_client)
             else:
                 upsert_params(cast(TTableSchema, table))
@@ -131,7 +132,8 @@ class AltertableJobClient(DestinationClient, WithStateSync, WithSqlClient):
     def _requires_staged_merge(self, table_name: str) -> bool:
         root = get_root_table(self.schema.tables, table_name)
         return root.get("write_disposition") == "merge" and (
-            has_column_with_prop(root, "hard_delete")
+            not is_upsert(root)
+            or has_column_with_prop(root, "hard_delete")
             or len(get_nested_tables(self.schema.tables, cast(str, root["name"]))) > 1
         )
 

@@ -76,11 +76,16 @@ print(pipeline.dataset().contacts.arrow())
 | --- | --- |
 | `append` | Adds rows. |
 | `replace` | Stages every file, then replaces the rows of the table and its child tables in one transaction. |
-| `merge` | Upserts by `primary_key`; supports child tables and `hard_delete`. |
+| `merge` | Upserts by `primary_key` by default; also runs `scd2` and `delete-insert`. |
 
-Merge requires a non-nullable primary key. In the example, `dedup_sort` keeps the highest
-`lastmodifieddate` per `id`, comparing incoming and stored rows. `delete-insert`, `insert-only`, `scd2`,
-`cdc`, `merge_key`, and ascending `dedup_sort` are unsupported.
+Upsert requires a non-nullable primary key. In the example, `dedup_sort` keeps the highest
+`lastmodifieddate` per `id`, comparing incoming and stored rows. Upsert rejects `merge_key` and
+ascending `dedup_sort`.
+
+`scd2` and `delete-insert` follow [dlt's merge strategies](https://dlthub.com/docs/general-usage/merge-loading)
+and commit each load in one transaction. `scd2` retires records missing from a load. `delete-insert`
+replaces the stored rows that share a loaded `primary_key` or `merge_key`, without comparing
+`dedup_sort` with stored rows. `insert-only` and `cdc` are unsupported.
 
 Nested data defaults to JSON strings (`max_table_nesting=0`). Set
 `altertable(naming_convention="snake_case", max_table_nesting=None)` to flatten objects into columns

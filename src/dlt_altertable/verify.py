@@ -139,17 +139,21 @@ def table_contract(
         return None
     table = table_definitions[0]
     disposition = table.get("write_disposition") or DEFAULT_WRITE_DISPOSITION
-    key_columns = primary_key_columns(table) if disposition in (MERGE, REPLACE) else []
+    keeps_history = table.get("x-merge-strategy") == "scd2"
+    key_columns = (
+        primary_key_columns(table) if disposition in (MERGE, REPLACE) and not keeps_history else []
+    )
     if table.get("parent") and disposition in (MERGE, REPLACE):
         key_columns = get_columns_names_with_prop(table, "row_key")
-    upsert_may_skip_rows = disposition == MERGE and bool(
-        get_dedup_sort_tuple(table)
+    merge_may_skip_rows = disposition == MERGE and bool(
+        keeps_history
+        or get_dedup_sort_tuple(table)
         or has_column_with_prop(table, "hard_delete")
         or table.get("parent")
         or table.get("x-merge-skip-unchanged-rows")
         or table.get("x-merge-source-filter")
     )
-    return disposition, key_columns, upsert_may_skip_rows
+    return disposition, key_columns, merge_may_skip_rows
 
 
 def table_load_predicate(
@@ -164,7 +168,9 @@ def table_load_predicate(
         return None
     parent = tables[parent_name]
     parent_key = get_first_column_name_with_prop(table, "parent_key")
-    row_key = get_first_column_name_with_prop(parent, "row_key")
+    row_key = get_first_column_name_with_prop(parent, "row_key") or get_first_column_name_with_prop(
+        parent, "x-row-version"
+    )
     predicate = table_load_predicate(config, parent, tables, load_id_predicate)
     if not parent_key or not row_key or not predicate:
         return None
@@ -209,7 +215,7 @@ def count_problems(
     key_columns: list[str],
     normalized_rows: int | None,
     lakehouse_counts: list[Any],
-    upsert_may_skip_rows: bool,
+    merge_may_skip_rows: bool,
 ) -> list[str]:
     row_count = lakehouse_counts[0]
     problems: list[str] = []
@@ -222,7 +228,7 @@ def count_problems(
     if normalized_rows is None:
         return problems
     nothing_landed_under_this_load_id = normalized_rows > 0 and row_count == 0
-    if disposition == MERGE and nothing_landed_under_this_load_id and not upsert_may_skip_rows:
+    if disposition == MERGE and nothing_landed_under_this_load_id and not merge_may_skip_rows:
         problems.append(
             f"{table_name}: dlt normalized {normalized_rows} rows, none landed with this load id"
         )
@@ -247,7 +253,7 @@ def verify_table(
     if table_name not in landed_table_names:
         return [f"{table_name}: the load includes this table, but it does not exist"]
 
-    disposition, key_columns, upsert_may_skip_rows = contract
+    disposition, key_columns, merge_may_skip_rows = contract
     if disposition != REPLACE and load_id_predicate is None:
         return [
             f"{table_name}: this table has no _dlt_load_id column, so this load cannot be "
@@ -273,7 +279,7 @@ def verify_table(
             key_columns,
             normalized_rows,
             lakehouse_counts,
-            upsert_may_skip_rows,
+            merge_may_skip_rows,
         )
     )
     return problems

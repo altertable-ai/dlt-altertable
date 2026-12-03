@@ -20,6 +20,7 @@ from dlt.destinations.sql_jobs import SqlMergeFollowupJob
 
 from dlt_altertable import api as altertable_api
 from dlt_altertable.configuration import AltertableClientConfiguration
+from dlt_altertable.destination import is_upsert
 from dlt_altertable.sql_client import AltertableSqlClient
 from dlt_altertable.table_schema import (
     aligned_parquet,
@@ -197,7 +198,17 @@ def replace_statements(
     return statements
 
 
-def merge_statements(
+def _staging_table_statement(
+    table_name: str,
+    sql_client: AltertableSqlClient,
+    staging_tables: Mapping[str, Sequence[str]],
+) -> str:
+    _, staging_table_name = sql_client.get_qualified_table_names(table_name)
+    source_sql = _staging_source_sql(table_name, sql_client, staging_tables)
+    return f"CREATE OR REPLACE TABLE {staging_table_name} AS {source_sql};"
+
+
+def _upsert_staging_statements(
     table_chain: Sequence[PreparedTableSchema],
     sql_client: AltertableSqlClient,
     staging_tables: Mapping[str, Sequence[str]],
@@ -208,8 +219,7 @@ def merge_statements(
     for table in table_chain[1:]:
         table_name = cast(str, table["name"])
         _, staging_table_name = sql_client.get_qualified_table_names(table_name)
-        source_sql = _staging_source_sql(table_name, sql_client, staging_tables)
-        statements.append(f"CREATE OR REPLACE TABLE {staging_table_name} AS {source_sql};")
+        statements.append(_staging_table_statement(table_name, sql_client, staging_tables))
         root_key_column = escape_postgres_identifier(
             MergeThenDeleteJob.get_root_key_col(table_chain, table, "", "")
         )
@@ -220,5 +230,24 @@ def merge_statements(
             f"DELETE FROM {staging_table_name} WHERE {root_key_column} NOT IN "
             f"(SELECT {root_row_key_column} FROM {staging_root_table_name});"
         )
-    statements.extend(MergeThenDeleteJob.generate_sql(table_chain, sql_client))
+    return statements
+
+
+def merge_statements(
+    table_chain: Sequence[PreparedTableSchema],
+    sql_client: AltertableSqlClient,
+    staging_tables: Mapping[str, Sequence[str]],
+) -> list[str]:
+    if is_upsert(table_chain[0]):
+        statements = _upsert_staging_statements(table_chain, sql_client, staging_tables)
+    else:
+        statements = [
+            _staging_table_statement(cast(str, table["name"]), sql_client, staging_tables)
+            for table in table_chain
+        ]
+    # dlt's _to_temp_table omits the terminator (sql_jobs.py:635), and one request runs them all
+    statements.extend(
+        f"{statement.rstrip().removesuffix(';')};"
+        for statement in MergeThenDeleteJob.generate_sql(table_chain, sql_client)
+    )
     return statements

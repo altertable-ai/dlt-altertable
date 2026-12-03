@@ -6,6 +6,7 @@ import pyarrow.parquet as pq
 from dlt.common.configuration import ConfigurationValueError
 from dlt.common.data_writers.escape import escape_duckdb_literal, escape_postgres_identifier
 from dlt.common.destination import DestinationCapabilitiesContext
+from dlt.common.destination.client import PreparedTableSchema
 from dlt.common.destination.configuration import ParquetFormatConfiguration
 from dlt.common.destination.exceptions import DestinationTerminalException
 from dlt.common.schema import TTableSchema
@@ -32,12 +33,13 @@ def primary_key_columns(table: TTableSchema) -> list[str]:
     return get_columns_names_with_prop(table, "primary_key")
 
 
+def is_upsert(table: TTableSchema | PreparedTableSchema) -> bool:
+    return table.get("x-merge-strategy") in (None, "upsert")
+
+
 def unsupported_merge_configuration(
     table: TTableSchema, *, allow_hard_delete: bool = False
 ) -> str | None:
-    strategy = table.get("x-merge-strategy")
-    if strategy not in (None, "upsert"):
-        return f"merge strategy {strategy!r}"
     if has_column_with_prop(table, "merge_key"):
         return "merge_key"
     if not allow_hard_delete and has_column_with_prop(table, "hard_delete"):
@@ -161,7 +163,7 @@ class altertable(CustomDestination):
         caps.escape_identifier = escape_postgres_identifier
         caps.escape_literal = escape_duckdb_literal
         caps.has_case_sensitive_identifiers = False
-        caps.supported_merge_strategies = ["upsert"]
+        caps.supported_merge_strategies = ["upsert", "scd2", "delete-insert"]
         return caps
 
     @property
