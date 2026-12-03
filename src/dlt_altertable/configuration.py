@@ -26,7 +26,7 @@ class AltertableClientConfiguration(
     """Falls back to the `ALTERTABLE_*` environment variables after dlt's own providers,
     so a preconfigured environment needs no explicit destination configuration."""
 
-    dataset_name: Annotated[str | None, NotResolved()] = dataclasses.field(
+    dataset_name: Annotated[str | None, NotResolved()] = dataclasses.field(  # ty: ignore[incompatible-attribute-override]
         default=None, init=False, repr=False, compare=False
     )
     host: str | None = None

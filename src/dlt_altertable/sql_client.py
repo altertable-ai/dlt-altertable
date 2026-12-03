@@ -1,4 +1,4 @@
-from collections.abc import Generator, Iterator
+from collections.abc import Generator
 from contextlib import closing, contextmanager, suppress
 from typing import Any, AnyStr, cast
 
@@ -54,14 +54,13 @@ class BufferedArrowCursor:
 
 
 class ArrowResultCursor(DBApiCursorImpl):
-    native_cursor: BufferedArrowCursor
-
     def __init__(self, table: pa.Table) -> None:
-        super().__init__(cast(DBApiCursor, BufferedArrowCursor(table)))
+        self.arrow_cursor = BufferedArrowCursor(table)
+        super().__init__(cast(DBApiCursor, self.arrow_cursor))
 
     def _set_default_schema_columns(self) -> None:
         super()._set_default_schema_columns()
-        for name, arrow_type, *_, nullable in self.native_cursor.description:
+        for name, arrow_type, *_, nullable in self.arrow_cursor.description:
             self.columns_schema[name]["nullable"] = nullable
             with suppress(UnsupportedArrowTypeException):
                 self.columns_schema[name].update(
@@ -70,9 +69,9 @@ class ArrowResultCursor(DBApiCursorImpl):
 
     def iter_arrow(self, chunk_size: int | None) -> Generator[pa.Table, None, None]:
         if not chunk_size:
-            yield self.native_cursor.fetch_arrow()
+            yield self.arrow_cursor.fetch_arrow()
             return
-        while (table := self.native_cursor.fetch_arrow(chunk_size)).num_rows:
+        while (table := self.arrow_cursor.fetch_arrow(chunk_size)).num_rows:
             yield table
 
 
@@ -144,7 +143,9 @@ class AltertableSqlClient(SqlClientBase[requests.Session | None]):
             return cursor.fetchall()
 
     @contextmanager
-    def execute_query(self, query: AnyStr, *args: Any, **kwargs: Any) -> Iterator[DBApiCursor]:
+    def execute_query(
+        self, query: AnyStr, *args: Any, **kwargs: Any
+    ) -> Generator[DBApiCursor, None, None]:
         statement = self._query_text(query, args, kwargs)
         self._ensure_native_conn()
         parquet_response = altertable_api.post_query(

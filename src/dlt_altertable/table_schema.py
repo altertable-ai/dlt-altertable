@@ -1,6 +1,6 @@
 import os
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from typing import cast
 
@@ -183,7 +183,7 @@ def create_or_evolve_table(
 
 
 @contextmanager
-def aligned_parquet(parquet_file_path: str, table: TTableSchema) -> Iterator[str]:
+def aligned_parquet(parquet_file_path: str, table: TTableSchema) -> Generator[str, None, None]:
     """Pad Parquet files with typed NULL columns to match the current table schema."""
     if pq.read_schema(parquet_file_path).names == list(table["columns"]):
         yield parquet_file_path
