@@ -28,7 +28,7 @@ SQL_TYPES = {
     "timestamp": "TIMESTAMP WITH TIME ZONE",
     "date": "DATE",
     "time": "TIME",
-    "json": "VARCHAR",
+    "json": "JSON",
     "binary": "BLOB",
     "decimal": "DECIMAL(38,9)",
 }

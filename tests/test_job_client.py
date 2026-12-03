@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import dlt
+import pyarrow as pa
 import pytest
 from dlt.common.destination.exceptions import (
     DestinationTerminalException,
@@ -407,3 +408,16 @@ def test_an_empty_replace_clears_the_table_and_its_children(
     local_pipeline.run(replaced_deals([]))
 
     assert deal_ids_and_items(connection) == ([], [])
+
+
+@pytest.mark.ducklake
+def test_nested_arrow_values_are_stored_as_json(
+    local_pipeline: dlt.Pipeline, connection: "duckdb.DuckDBPyConnection"
+) -> None:
+    rows = pa.table({"id": [1], "tags": [["a", "b"]], "owner": [{"name": "Ada"}]})
+
+    local_pipeline.run(dlt.resource([rows], name="deals", write_disposition="replace"))
+
+    assert connection.execute("SELECT tags, owner FROM lakehouse.raw.deals").fetchall() == [
+        ('["a","b"]', '{"name":"Ada"}')
+    ]
