@@ -23,7 +23,7 @@ def altertable_adapter(
     hints: dict[str, object] = {}
     if partition is not None:
         partitions: list[str | dict[str, object]] = []
-        for key in _as_list(partition):
+        for key in partition if isinstance(partition, (list, tuple)) else [partition]:
             if isinstance(key, str):
                 partitions.append(key)
             elif isinstance(key, PartitionSpec) and key.partition_field is None:
@@ -35,11 +35,7 @@ def altertable_adapter(
                 raise TerminalValueError("Use a column name or altertable_partition helper.")
         hints[PARTITION_HINT] = partition_keys(partitions)
     if sort is not None:
-        hints[SORT_HINT] = sort_keys(_as_list(sort))
+        hints[SORT_HINT] = sort_keys(list(sort) if isinstance(sort, (list, tuple)) else [sort])
     resource = get_resource_for_adapter(data)
     resource.apply_hints(additional_table_hints=hints)
     return resource
-
-
-def _as_list(keys: object) -> list[object]:
-    return list(keys) if isinstance(keys, Sequence) and not isinstance(keys, str) else [keys]
