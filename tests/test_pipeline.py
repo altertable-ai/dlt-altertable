@@ -404,9 +404,7 @@ def test_standard_layout_hints_survive_pipeline_normalization(server: FakeServer
     ]
 
 
-@pytest.mark.parametrize(
-    "hint", ["partition", "sort", "sort_reset", "column_sort", "column_sort_reset"]
-)
+@pytest.mark.parametrize("hint", ["partition", "sort", "column_sort", "column_sort_reset"])
 def test_invalid_layout_prevents_other_tables_from_loading(server: FakeServer, run_pipeline, hint):
     valid = dlt.resource([{"value": 1}], name="valid")
     invalid = dlt.resource([{"value": "not a date"}], name="invalid")
@@ -417,14 +415,12 @@ def test_invalid_layout_prevents_other_tables_from_loading(server: FakeServer, r
             }
         )
         message = "year cannot partition"
+    elif hint == "sort":
+        invalid.apply_hints(additional_table_hints={"x-altertable-sort": ["missing"]})
+        message = "'missing' does not exist"
     else:
-        if hint.startswith("column"):
-            invalid.apply_hints(columns={"value": {"sort": hint == "column_sort"}})
-        else:
-            invalid.apply_hints(
-                additional_table_hints={"x-altertable-sort": ["value"] if hint == "sort" else []}
-            )
-        message = "Sort hints are unsupported"
+        invalid.apply_hints(columns={"value": {"sort": hint == "column_sort"}})
+        message = "altertable_adapter\\(sort="
 
     with pytest.raises(PipelineStepFailed, match=message):
         run_pipeline([valid, invalid])
@@ -435,7 +431,7 @@ def test_invalid_layout_prevents_other_tables_from_loading(server: FakeServer, r
     )
 
 
-@pytest.mark.parametrize("hint", ["column", "adapter", "reset"])
+@pytest.mark.parametrize("hint", ["column", "adapter", "reset", "sort"])
 def test_hinted_replace_fails_before_any_table_is_written(server, run_pipeline, hint):
     from dlt_altertable import altertable_adapter
 
@@ -443,6 +439,8 @@ def test_hinted_replace_fails_before_any_table_is_written(server, run_pipeline, 
     replacement = dlt.resource([{"value": 2}], name="replacement", write_disposition="replace")
     if hint == "column":
         replacement.apply_hints(columns={"value": {"partition": True}})
+    elif hint == "sort":
+        altertable_adapter(replacement, sort="value")
     else:
         altertable_adapter(replacement, partition=[] if hint == "reset" else "value")
 

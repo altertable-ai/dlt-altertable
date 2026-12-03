@@ -1,7 +1,4 @@
-import pytest
-
 from dlt_altertable import altertable_adapter, altertable_partition
-from dlt_altertable.altertable_adapter import SortKey
 
 
 def test_adapter_accepts_typed_lists() -> None:
@@ -12,12 +9,6 @@ def test_adapter_accepts_typed_lists() -> None:
     partitions = [altertable_partition.year("created_at")]
     table = altertable_adapter([], partition=partitions).compute_table_schema()
     assert table.get("x-altertable-partition") == [{"column": "created_at", "transform": "year"}]
-
-
-def test_typed_sort_keys_fail_explicitly() -> None:
-    sort_keys: list[SortKey] = [{"column": "created_at", "direction": "desc"}]
-    with pytest.raises(NotImplementedError, match="Sort hints are unsupported"):
-        altertable_adapter([], sort=sort_keys)
 
 
 def test_adapter_accepts_tuples() -> None:

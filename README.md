@@ -99,18 +99,24 @@ Use `columns={"deleted": {"hard_delete": True}}` to delete records and their chi
 Append and replace commit one file at a time. Retried appends can duplicate rows. Do not set
 `LOAD__PARALLELISM_STRATEGY=parallel`: replacement requires sequential files per table.
 
-## Partitioning
+## Partitioning and sorting
 
-Partition hints require `append` or `merge`:
+Partition and sort hints require `append` or `merge`:
 
 ```python
 from dlt_altertable import altertable_adapter, altertable_partition
 
-resource = altertable_adapter(contacts(), partition=altertable_partition.bucket(16, "id"))
+resource = altertable_adapter(
+    contacts(),
+    partition=altertable_partition.bucket(16, "id"),
+    sort={"column": "lastmodifieddate", "direction": "desc"},
+)
 pipeline.run(resource)
 ```
 
-Pass `partition=[]` to reset. Sort hints are not supported yet.
+Pass `partition=[]` to reset. Sort keys apply when the table is created, so filters on them
+skip row groups. Append loads write sorted files; upsert merges write unsorted files that
+compaction sorts. Directions are `asc` (default) or `desc`.
 
 ## Descriptions
 
