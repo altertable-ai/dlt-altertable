@@ -76,11 +76,16 @@ print(pipeline.dataset().contacts.arrow())
 | --- | --- |
 | `append` | Adds rows. |
 | `replace` | Stages every file, then replaces the rows of the table and its child tables in one transaction. |
-| `merge` | Upserts by `primary_key`; supports child tables and `hard_delete`. |
+| `merge` | Upserts by `primary_key` by default; also runs `scd2` and `delete-insert`. |
 
-Merge requires a non-nullable primary key. In the example, `dedup_sort` keeps the highest
-`lastmodifieddate` per `id`, comparing incoming and stored rows. `delete-insert`, `insert-only`, `scd2`,
-`cdc`, `merge_key`, and ascending `dedup_sort` are unsupported.
+Upsert requires a non-nullable primary key. In the example, `dedup_sort` keeps the highest
+`lastmodifieddate` per `id`, comparing incoming and stored rows. Upsert rejects `merge_key` and
+ascending `dedup_sort`.
+
+`scd2` and `delete-insert` follow [dlt's merge strategies](https://dlthub.com/docs/general-usage/merge-loading)
+and commit each load in one transaction. `scd2` retires records missing from a load. `delete-insert`
+replaces the stored rows that share a loaded `primary_key` or `merge_key`, without comparing
+`dedup_sort` with stored rows. `insert-only` and `cdc` are unsupported.
 
 Nested data defaults to JSON strings (`max_table_nesting=0`). Set
 `altertable(naming_convention="snake_case", max_table_nesting=None)` to flatten objects into columns
@@ -89,9 +94,8 @@ and lists into child tables.
 Nested merges replace children and require one root per primary key per load.
 With child tables or `hard_delete`, send complete records when inserting or updating:
 omitted fields become null and omitted lists are cleared.
-Flat merges without `hard_delete` preserve columns absent from incoming files.
-
-`source_filter` and `skip_unchanged_rows` require child tables or a `hard_delete` column hint.
+Flat upserts without `hard_delete` preserve columns absent from incoming files and reject
+`source_filter` and `skip_unchanged_rows`.
 
 Use `columns={"deleted": {"hard_delete": True}}` to delete records and their children
 ([dlt deletion rules](https://dlthub.com/docs/general-usage/merge-loading#delete-records)).
@@ -112,9 +116,8 @@ resource = altertable_adapter(
 pipeline.run(resource)
 ```
 
-Pass `partition=[]` to reset. Sort keys apply only to new tables: appends and replaces write sorted
-files that filters on those keys can skip, and upserts write unsorted files until compaction sorts
-them.
+Pass `partition=[]` to reset. Sort keys apply only to new tables. Loads then write files sorted on
+them, which filters on those keys can skip; upserts write unsorted files until compaction sorts them.
 Directions are `asc` (default) or `desc`.
 
 ## Descriptions

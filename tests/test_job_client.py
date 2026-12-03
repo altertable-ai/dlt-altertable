@@ -34,8 +34,8 @@ def pipeline(tmp_path):
     [
         ({"primary_key": None}, "merge without a primary_key"),
         (
-            {"write_disposition": {"disposition": "merge", "strategy": "scd2"}},
-            "`scd2` merge strategy not supported",
+            {"write_disposition": {"disposition": "merge", "strategy": "insert-only"}},
+            "`insert-only` merge strategy not supported",
         ),
         ({"merge_key": "value"}, "merge_key"),
         (
@@ -69,7 +69,7 @@ def pipeline(tmp_path):
     ],
     ids=[
         "missing_primary_key",
-        "scd2",
+        "insert_only",
         "merge_key",
         "multiple_hard_delete_hints",
         "ascending_dedup_sort",

@@ -492,3 +492,128 @@ def test_verify_load_handles_nested_rows_and_a_delete_only_load(
     local_pipeline.run(deals([{"id": 1, "deleted": True}], columns=columns))
 
     assert verify_load(local_pipeline) == []
+
+
+@pytest.mark.ducklake
+def test_scd2_retires_changed_and_missing_records(
+    local_pipeline: dlt.Pipeline, connection: "duckdb.DuckDBPyConnection"
+) -> None:
+    def contacts(rows: list[dict[str, Any]]) -> DltResource:
+        return dlt.resource(
+            rows, name="contacts", write_disposition={"disposition": "merge", "strategy": "scd2"}
+        )
+
+    local_pipeline.run(contacts([{"id": 1, "email": "a@old"}, {"id": 2, "email": "b"}]))
+    local_pipeline.run(contacts([{"id": 1, "email": "a@new"}]))
+
+    assert connection.execute(
+        "SELECT id, email, _dlt_valid_to IS NULL FROM lakehouse.raw.contacts ORDER BY id, email"
+    ).fetchall() == [(1, "a@new", True), (1, "a@old", False), (2, "b", False)]
+
+
+@pytest.mark.ducklake
+def test_scd2_with_a_row_version_column_links_children_only_to_stored_versions(
+    local_pipeline: dlt.Pipeline, connection: "duckdb.DuckDBPyConnection"
+) -> None:
+    def contacts(rows: list[dict[str, Any]]) -> DltResource:
+        return dlt.resource(
+            rows,
+            name="contacts",
+            max_table_nesting=1,
+            write_disposition={
+                "disposition": "merge",
+                "strategy": "scd2",
+                "row_version_column_name": "version_hash",
+            },
+        )
+
+    unchanged = {"id": 1, "email": "a", "version_hash": "a1", "tags": ["x"]}
+    local_pipeline.run(
+        contacts([unchanged, {"id": 2, "email": "b", "version_hash": "b1", "tags": ["y"]}])
+    )
+    local_pipeline.run(
+        contacts([unchanged, {"id": 2, "email": "b2", "version_hash": "b2", "tags": ["z"]}])
+    )
+
+    assert connection.execute(
+        "SELECT t.value, c.email FROM lakehouse.raw.contacts__tags AS t "
+        "LEFT JOIN lakehouse.raw.contacts AS c ON t._dlt_parent_id = c._dlt_id ORDER BY t.value"
+    ).fetchall() == [("x", "a"), ("y", "b"), ("z", "b2")]
+
+
+@pytest.mark.ducklake
+def test_verify_load_accepts_scd2_history_and_replayed_loads(local_pipeline: dlt.Pipeline) -> None:
+    def contacts(email: str, tag: str) -> DltResource:
+        return dlt.resource(
+            [{"id": 1, "email": email, "tags": [tag]}],
+            name="contacts",
+            max_table_nesting=1,
+            primary_key="id",
+            write_disposition={"disposition": "merge", "strategy": "scd2"},
+        )
+
+    local_pipeline.run(contacts("a@old", "x"))
+    first_load_problems = verify_load(local_pipeline)
+    local_pipeline.run(contacts("a@new", "y"))
+    changed_record_problems = verify_load(local_pipeline)
+    local_pipeline.run(contacts("a@new", "y"))
+
+    assert first_load_problems == []
+    assert changed_record_problems == []
+    assert verify_load(local_pipeline) == []
+
+
+@pytest.mark.ducklake
+def test_delete_insert_merges_tables_whose_names_need_quoting(
+    local_pipeline: dlt.Pipeline,
+    connection: "duckdb.DuckDBPyConnection",
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SCHEMA__NAMING", "direct")
+
+    def order_items(tags: list[str]) -> DltResource:
+        return dlt.resource(
+            [{"id": 1, "tags": tags}],
+            name="order-items",
+            primary_key="id",
+            max_table_nesting=1,
+            write_disposition={"disposition": "merge", "strategy": "delete-insert"},
+        )
+
+    local_pipeline.run(order_items(["old"]))
+    local_pipeline.run(order_items(["new"]))
+
+    assert connection.execute('SELECT value FROM lakehouse.raw."order-items▶tags"').fetchall() == [
+        ("new",)
+    ]
+
+
+@pytest.mark.ducklake
+def test_delete_insert_replaces_only_the_loaded_merge_key_partitions(
+    local_pipeline: dlt.Pipeline, connection: "duckdb.DuckDBPyConnection"
+) -> None:
+    def events(rows: list[dict[str, Any]]) -> DltResource:
+        return dlt.resource(
+            rows,
+            name="events",
+            write_disposition={"disposition": "merge", "strategy": "delete-insert"},
+            merge_key="day",
+            max_table_nesting=1,
+        )
+
+    local_pipeline.run(
+        events(
+            [
+                {"day": 1, "kind": "old", "tags": ["a"]},
+                {"day": 2, "kind": "kept", "tags": ["b"]},
+            ]
+        )
+    )
+    local_pipeline.run(events([{"day": 1, "kind": "new", "tags": ["c"]}]))
+
+    assert connection.execute(
+        "SELECT day, kind FROM lakehouse.raw.events ORDER BY day"
+    ).fetchall() == [(1, "new"), (2, "kept")]
+    assert connection.execute(
+        "SELECT value FROM lakehouse.raw.events__tags ORDER BY value"
+    ).fetchall() == [("b",), ("c",)]
