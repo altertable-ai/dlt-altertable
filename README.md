@@ -94,9 +94,8 @@ and lists into child tables.
 Nested merges replace children and require one root per primary key per load.
 With child tables or `hard_delete`, send complete records when inserting or updating:
 omitted fields become null and omitted lists are cleared.
-Flat merges without `hard_delete` preserve columns absent from incoming files.
-
-`source_filter` and `skip_unchanged_rows` require child tables or a `hard_delete` column hint.
+Flat upserts without `hard_delete` preserve columns absent from incoming files and reject
+`source_filter` and `skip_unchanged_rows`.
 
 Use `columns={"deleted": {"hard_delete": True}}` to delete records and their children
 ([dlt deletion rules](https://dlthub.com/docs/general-usage/merge-loading#delete-records)).
