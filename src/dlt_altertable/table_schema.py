@@ -18,7 +18,7 @@ from dlt.common.schema.typing import TColumnSchema
 
 from dlt_altertable import api as altertable_api
 from dlt_altertable.configuration import AltertableClientConfiguration
-from dlt_altertable.layout import partition_expressions
+from dlt_altertable.layout import partition_expressions, sort_expressions
 
 SQL_TYPES = {
     "text": "VARCHAR",
@@ -120,10 +120,12 @@ def create_table(
         config,
         f"CREATE SCHEMA IF NOT EXISTS {qualified_schema_name(config)}",
     )
-    altertable_api.execute_sql(
-        config,
-        f"CREATE TABLE IF NOT EXISTS {qualified_table_name(config, table_name)} ({columns})",
-    )
+    qualified_name = qualified_table_name(config, table_name)
+    create_sql = f"CREATE TABLE IF NOT EXISTS {qualified_name} ({columns})"
+    if sort_by := sort_expressions(table):
+        set_sort_sql = f"ALTER TABLE {qualified_name} SET SORTED BY ({', '.join(sort_by)})"
+        create_sql = f"BEGIN TRANSACTION; {create_sql}; {set_sort_sql}; COMMIT;"
+    altertable_api.execute_sql(config, create_sql)
     apply_partitioning(config, table)
     apply_descriptions(config, table)
     logger.info(
@@ -149,6 +151,7 @@ def create_or_evolve_table(
             if field.name in column_types and pa.types.is_uint64(field.type):
                 column_types[field.name] = "DECIMAL(20,0)"
     partition_expressions(table)
+    sort_expressions(table)
     table_name = cast(str, table["name"])
     rows = altertable_api.execute_sql(
         config,

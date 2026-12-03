@@ -36,7 +36,14 @@ from dlt.destinations.utils import (
 from dlt_altertable import api as altertable_api
 from dlt_altertable.configuration import DATASET_NAME_HINT, AltertableClientConfiguration
 from dlt_altertable.destination import upsert_params
-from dlt_altertable.layout import PARTITION_HINT, partition_expressions, partition_keys
+from dlt_altertable.layout import (
+    PARTITION_HINT,
+    SORT_HINT,
+    partition_expressions,
+    partition_keys,
+    sort_expressions,
+    sort_keys,
+)
 from dlt_altertable.merge import (
     MergeThenDeleteJob,
     completed_staging_tables,
@@ -72,11 +79,12 @@ class AltertableJobClient(DestinationClient, WithStateSync, WithSqlClient):
     @override
     def prepare_load_table(self, table_name: str) -> PreparedTableSchema:
         table = super().prepare_load_table(table_name)
-        if PARTITION_HINT in table:
-            keys = partition_keys(table.get(PARTITION_HINT))
-            for key in keys:
-                key["column"] = self.schema.naming.normalize_identifier(key["column"])
-            table.update({PARTITION_HINT: keys})
+        for hint, normalize_keys in ((PARTITION_HINT, partition_keys), (SORT_HINT, sort_keys)):
+            if hint in table:
+                keys = normalize_keys(table.get(hint))
+                for key in keys:
+                    key["column"] = self.schema.naming.normalize_path(key["column"])
+                table.update({hint: keys})
         return table
 
     @override
@@ -98,6 +106,7 @@ class AltertableJobClient(DestinationClient, WithStateSync, WithSqlClient):
             for column in table["columns"].values():
                 sql_type(column)
             partition_expressions(table)
+            sort_expressions(table)
         upserted_over_http = [
             table for table in tables if not self._requires_staging(cast(str, table["name"]))
         ]
