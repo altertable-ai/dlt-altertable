@@ -13,6 +13,7 @@ from dlt.common.schema.utils import (
     get_columns_names_with_prop,
     get_dedup_sort_tuple,
     get_first_column_name_with_prop,
+    has_column_with_prop,
 )
 from dlt.common.storages.load_package import (
     commit_load_package_state,
@@ -25,7 +26,7 @@ from dlt.destinations.sql_jobs import SqlMergeFollowupJob
 
 from dlt_altertable import api as altertable_api
 from dlt_altertable.configuration import AltertableClientConfiguration
-from dlt_altertable.destination import is_upsert, row_key_column
+from dlt_altertable.destination import is_upsert
 from dlt_altertable.sql_client import AltertableSqlClient
 from dlt_altertable.table_schema import (
     aligned_parquet,
@@ -259,24 +260,32 @@ def merge_statements(
         f"{statement.rstrip().removesuffix(';')};"
         for statement in MergeThenDeleteJob.generate_sql(table_chain, sql_client)
     )
-    if table_chain[0].get("x-merge-strategy") == "scd2":
-        statements.extend(_orphaned_children_deletes(table_chain, sql_client))
+    root = cast(TTableSchema, table_chain[0])
+    scd2_with_row_version_column = root.get("x-merge-strategy") == "scd2" and has_column_with_prop(
+        root, "row_key"
+    )
+    if scd2_with_row_version_column:
+        statements.extend(
+            _orphan_cleanup_statements(cast(Sequence[TTableSchema], table_chain), sql_client)
+        )
     return statements
 
 
-def _orphaned_children_deletes(
-    table_chain: Sequence[PreparedTableSchema], sql_client: AltertableSqlClient
+def _orphan_cleanup_statements(
+    table_chain: Sequence[TTableSchema], sql_client: AltertableSqlClient
 ) -> list[str]:
-    tables = {table["name"]: cast(TTableSchema, table) for table in table_chain}
+    tables = {table["name"]: table for table in table_chain}
     statements = []
     for table in table_chain[1:]:
         parent = tables[table["parent"]]
         parent_table_name, _ = sql_client.get_qualified_table_names(cast(str, parent["name"]))
         table_name, _ = sql_client.get_qualified_table_names(cast(str, table["name"]))
         parent_key = escape_postgres_identifier(
-            cast(str, get_first_column_name_with_prop(tables[table["name"]], "parent_key"))
+            cast(str, get_first_column_name_with_prop(table, "parent_key"))
         )
-        parent_row_key = escape_postgres_identifier(cast(str, row_key_column(parent)))
+        parent_row_key = escape_postgres_identifier(
+            cast(str, get_first_column_name_with_prop(parent, "row_key"))
+        )
         statements.append(
             f"DELETE FROM {table_name} "
             f"WHERE {parent_key} NOT IN (SELECT {parent_row_key} FROM {parent_table_name});"

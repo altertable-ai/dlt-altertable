@@ -17,7 +17,7 @@ from dlt.common.utils import merge_row_counts
 
 from dlt_altertable import api as altertable_api
 from dlt_altertable.configuration import AltertableClientConfiguration
-from dlt_altertable.destination import altertable, primary_key_columns, row_key_column
+from dlt_altertable.destination import altertable, primary_key_columns
 from dlt_altertable.job_client import AltertableJobClient
 from dlt_altertable.table_schema import qualified_table_name
 
@@ -168,7 +168,9 @@ def table_load_predicate(
         return None
     parent = tables[parent_name]
     parent_key = get_first_column_name_with_prop(table, "parent_key")
-    row_key = row_key_column(parent)
+    row_key = get_first_column_name_with_prop(parent, "row_key") or get_first_column_name_with_prop(
+        parent, "x-row-version"
+    )
     predicate = table_load_predicate(config, parent, tables, load_id_predicate)
     if not parent_key or not row_key or not predicate:
         return None

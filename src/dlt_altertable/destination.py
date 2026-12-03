@@ -13,7 +13,6 @@ from dlt.common.schema import TTableSchema
 from dlt.common.schema.utils import (
     get_columns_names_with_prop,
     get_dedup_sort_tuple,
-    get_first_column_name_with_prop,
     has_column_with_prop,
 )
 from dlt.destinations.impl.destination.factory import destination as CustomDestination
@@ -32,12 +31,6 @@ NANOSECOND_TIMESTAMP_PRECISION = 9
 
 def primary_key_columns(table: TTableSchema) -> list[str]:
     return get_columns_names_with_prop(table, "primary_key")
-
-
-def row_key_column(table: TTableSchema) -> str | None:
-    return get_first_column_name_with_prop(table, "row_key") or get_first_column_name_with_prop(
-        table, "x-row-version"
-    )
 
 
 def is_upsert(table: TTableSchema | PreparedTableSchema) -> bool:
