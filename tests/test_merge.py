@@ -512,6 +512,36 @@ def test_scd2_retires_changed_and_missing_records(
 
 
 @pytest.mark.ducklake
+def test_scd2_with_a_row_version_column_links_children_only_to_stored_versions(
+    local_pipeline: dlt.Pipeline, connection: "duckdb.DuckDBPyConnection"
+) -> None:
+    def contacts(rows: list[dict[str, Any]]) -> DltResource:
+        return dlt.resource(
+            rows,
+            name="contacts",
+            max_table_nesting=1,
+            write_disposition={
+                "disposition": "merge",
+                "strategy": "scd2",
+                "row_version_column_name": "version_hash",
+            },
+        )
+
+    unchanged = {"id": 1, "email": "a", "version_hash": "a1", "tags": ["x"]}
+    local_pipeline.run(
+        contacts([unchanged, {"id": 2, "email": "b", "version_hash": "b1", "tags": ["y"]}])
+    )
+    local_pipeline.run(
+        contacts([unchanged, {"id": 2, "email": "b2", "version_hash": "b2", "tags": ["z"]}])
+    )
+
+    assert connection.execute(
+        "SELECT t.value, c.email FROM lakehouse.raw.contacts__tags AS t "
+        "LEFT JOIN lakehouse.raw.contacts AS c ON t._dlt_parent_id = c._dlt_id ORDER BY t.value"
+    ).fetchall() == [("x", "a"), ("y", "b"), ("z", "b2")]
+
+
+@pytest.mark.ducklake
 def test_verify_load_accepts_scd2_history_and_replayed_loads(local_pipeline: dlt.Pipeline) -> None:
     def contacts(email: str, tag: str) -> DltResource:
         return dlt.resource(
