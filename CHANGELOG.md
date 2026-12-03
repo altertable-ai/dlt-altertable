@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.5](https://github.com/altertable-ai/dlt-altertable/compare/dlt-altertable-v0.2.4...dlt-altertable-v0.2.5) (2026-12-03)
+
+
+### Features
+
+* **layout:** apply Altertable sort hints ([#49](https://github.com/altertable-ai/dlt-altertable/issues/49)) ([59b9423](https://github.com/altertable-ai/dlt-altertable/commit/59b9423febc391436ef9f16ff8374a427957a39d))
+* replace tables in one transaction ([#48](https://github.com/altertable-ai/dlt-altertable/issues/48)) ([9f15129](https://github.com/altertable-ai/dlt-altertable/commit/9f15129532fa02b5342dfd122463d2296b82ed22))
+
 ## [0.2.4](https://github.com/altertable-ai/dlt-altertable/compare/dlt-altertable-v0.2.3...dlt-altertable-v0.2.4) (2026-11-26)
 
 
