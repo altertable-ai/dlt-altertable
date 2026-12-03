@@ -564,6 +564,31 @@ def test_verify_load_accepts_scd2_history_and_replayed_loads(local_pipeline: dlt
 
 
 @pytest.mark.ducklake
+def test_delete_insert_merges_tables_whose_names_need_quoting(
+    local_pipeline: dlt.Pipeline,
+    connection: "duckdb.DuckDBPyConnection",
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SCHEMA__NAMING", "direct")
+
+    def order_items(tags: list[str]) -> DltResource:
+        return dlt.resource(
+            [{"id": 1, "tags": tags}],
+            name="order-items",
+            primary_key="id",
+            max_table_nesting=1,
+            write_disposition={"disposition": "merge", "strategy": "delete-insert"},
+        )
+
+    local_pipeline.run(order_items(["old"]))
+    local_pipeline.run(order_items(["new"]))
+
+    assert connection.execute('SELECT value FROM lakehouse.raw."order-items▶tags"').fetchall() == [
+        ("new",)
+    ]
+
+
+@pytest.mark.ducklake
 def test_delete_insert_replaces_only_the_loaded_merge_key_partitions(
     local_pipeline: dlt.Pipeline, connection: "duckdb.DuckDBPyConnection"
 ) -> None:

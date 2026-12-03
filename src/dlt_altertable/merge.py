@@ -1,7 +1,7 @@
 from collections.abc import Mapping, Sequence
 from copy import copy
 from hashlib import sha256
-from typing import cast, override
+from typing import Any, cast, override
 
 import pyarrow.parquet as pq
 from dlt.common.data_writers.escape import escape_duckdb_literal, escape_postgres_identifier
@@ -20,6 +20,7 @@ from dlt.common.storages.load_package import (
     load_package_state,
 )
 from dlt.common.storages.load_storage import ParsedLoadJobFileName
+from dlt.destinations.sql_client import SqlClientBase
 from dlt.destinations.sql_jobs import SqlMergeFollowupJob
 
 from dlt_altertable import api as altertable_api
@@ -34,6 +35,12 @@ from dlt_altertable.table_schema import (
 
 
 class MergeThenDeleteJob(SqlMergeFollowupJob):
+    @classmethod
+    @override
+    def _new_temp_table_name(cls, table_name: str, op: str, sql_client: SqlClientBase[Any]) -> str:
+        # dlt splices the temp table name into its SQL unquoted (sql_jobs.py:635)
+        return escape_postgres_identifier(super()._new_temp_table_name(table_name, op, sql_client))
+
     @classmethod
     @override
     def gen_upsert_merge_sql(
