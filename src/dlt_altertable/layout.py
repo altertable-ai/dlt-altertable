@@ -89,7 +89,6 @@ def sort_expressions(table: TTableSchema | PreparedTableSchema) -> list[str] | N
     if SORT_HINT not in table:
         return None
     keys = sort_keys(table.get(SORT_HINT))
-    require_append_or_merge(table)
     return [f"{layout_column(table, key['column'])} {key['direction'].upper()}" for key in keys]
 
 
@@ -105,15 +104,7 @@ def partition_expressions(table: TTableSchema | PreparedTableSchema) -> list[str
         )
     else:
         return None
-    require_append_or_merge(table)
     return [_partition_expression(table, key) for key in keys]
-
-
-def require_append_or_merge(table: TTableSchema | PreparedTableSchema) -> None:
-    if table.get("write_disposition") == "replace":
-        raise TerminalValueError(
-            "Altertable layout hints require append or merge. Replace recreates the table."
-        )
 
 
 def layout_column(table: TTableSchema | PreparedTableSchema, name: str) -> str:

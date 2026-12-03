@@ -109,29 +109,6 @@ def test_each_file_becomes_one_post(server: FakeServer, run_pipeline) -> None:
     assert uploads[0].params["mode"] == "append"
 
 
-def test_replace_recreates_the_table_on_every_load(server: FakeServer, run_pipeline) -> None:
-    run_pipeline(replaced_deals())
-    run_pipeline(replaced_deals())
-
-    assert [upload.params["mode"] for upload in server.uploads_for("deals")] == [
-        "overwrite",
-        "overwrite",
-    ]
-
-
-def test_replace_appends_the_remaining_files_of_one_load(
-    server: FakeServer, run_pipeline, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("NORMALIZE__DATA_WRITER__FILE_MAX_ITEMS", "2")
-
-    run_pipeline(replaced_deals())
-
-    modes = [upload.params["mode"] for upload in server.uploads_for("deals")]
-    assert len(modes) > 1, "expected the load to be split across several parquet files"
-    assert modes[0] == "overwrite"
-    assert set(modes[1:]) == {"append"}
-
-
 @pytest.mark.parametrize("arrow", [False, True], ids=["objects", "arrow"])
 @pytest.mark.parametrize("file_max_bytes", [None, "0", "1000000"])
 def test_file_rotation_respects_destination_and_environment_settings(
@@ -145,7 +122,7 @@ def test_file_rotation_respects_destination_and_environment_settings(
     if file_max_bytes is not None:
         monkeypatch.setenv("DATA_WRITER__FILE_MAX_BYTES", file_max_bytes)
 
-    @dlt.resource(name="events", write_disposition="replace")
+    @dlt.resource(name="events", write_disposition="append")
     def events() -> Iterator[dict[str, Any] | pa.Table]:
         for row in CONTACTS:
             yield pa.Table.from_pylist([row]) if arrow else row
@@ -154,46 +131,8 @@ def test_file_rotation_respects_destination_and_environment_settings(
 
     uploads = server.uploads_for("events")
     assert len(uploads) == (2 if file_max_bytes is None else 1)
-    assert uploads[0].params["mode"] == "overwrite"
-    assert all(upload.params["mode"] == "append" for upload in uploads[1:])
     rows = without_lineage([row for upload in uploads for row in upload.rows])
     assert sorted(rows, key=lambda row: row["id"]) == CONTACTS
-
-
-def test_replace_is_reissued_when_the_first_attempt_fails(server: FakeServer, run_pipeline) -> None:
-    server.transient_upload_failures = 1
-
-    run_pipeline(replaced_deals())
-
-    assert server.attempts_for("deals") == 2, "expected dlt to retry the failed load job"
-    assert [upload.params["mode"] for upload in server.uploads_for("deals")] == ["overwrite"]
-
-
-def test_replace_is_reissued_when_its_comments_fail(
-    server: FakeServer, run_pipeline, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    post = server.post
-    failures = 1
-
-    def fail_first_deals_comment(url, **kwargs):
-        nonlocal failures
-        statement = kwargs.get("json", {}).get("statement", "")
-        if failures and "COMMENT ON" in statement and '"deals"' in statement:
-            failures -= 1
-            return FakeResponse(503, "no compute capacity")
-        return post(url, **kwargs)
-
-    monkeypatch.setattr(server, "post", fail_first_deals_comment)
-    deals = replaced_deals()
-    deals.apply_hints(columns={"id": {"description": "Deal id"}})
-
-    run_pipeline(deals)
-
-    assert failures == 0
-    assert [upload.params["mode"] for upload in server.uploads_for("deals")] == [
-        "overwrite",
-        "overwrite",
-    ]
 
 
 def test_transient_failures_exhaust_after_five_attempts(server: FakeServer, run_pipeline) -> None:
@@ -258,32 +197,6 @@ def test_load_retries_only_transient_database_errors(
     ) == ([{"id": 1}] if retryable else [])
 
 
-def test_replace_resumes_as_append_after_a_failed_file(
-    server: FakeServer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("NORMALIZE__DATA_WRITER__FILE_MAX_ITEMS", "2")
-    pipeline = dlt.pipeline(
-        pipeline_name="contract_resume",
-        destination=altertable(**DESTINATION_OPTIONS),
-        dataset_name="raw",
-        pipelines_dir=str(tmp_path / "dlt"),
-    )
-    server.successes_before_failures = 1
-    server.transient_upload_failures = 99
-
-    with pytest.raises(PipelineStepFailed):
-        pipeline.run(replaced_deals())
-
-    server.transient_upload_failures = 0
-    pipeline.load()
-
-    assert [upload.params["mode"] for upload in server.uploads_for("deals")] == [
-        "overwrite",
-        "append",
-        "append",
-    ], "a resumed load must not replace the table a second time"
-
-
 @dlt.resource(name="events_nested", write_disposition="append")
 def nested_events() -> Iterator[list[dict[str, Any]]]:
     yield [{"id": 1, "payload": {"a": 1}, "tags": [1, 2]}]
@@ -304,7 +217,6 @@ def test_multiple_resources_load_with_their_own_dispositions(
     run_pipeline([merging_contacts(), replaced_deals(), appended_events()])
 
     assert server.uploads_for("contacts")[0].endpoint == "upsert"
-    assert server.uploads_for("deals")[0].params["mode"] == "overwrite"
     assert server.uploads_for("events")[0].params["mode"] == "append"
     assert without_lineage(server.uploads_for("contacts")[0].rows) == CONTACTS
 
@@ -424,28 +336,6 @@ def test_invalid_layout_prevents_other_tables_from_loading(server: FakeServer, r
 
     with pytest.raises(PipelineStepFailed, match=message):
         run_pipeline([valid, invalid])
-
-    assert server.uploads == []
-    assert not any(
-        statement.startswith(("CREATE", "ALTER", "INSERT")) for statement in server.statements
-    )
-
-
-@pytest.mark.parametrize("hint", ["column", "adapter", "reset", "sort"])
-def test_hinted_replace_fails_before_any_table_is_written(server, run_pipeline, hint):
-    from dlt_altertable import altertable_adapter
-
-    valid = dlt.resource([{"value": 1}], name="valid")
-    replacement = dlt.resource([{"value": 2}], name="replacement", write_disposition="replace")
-    if hint == "column":
-        replacement.apply_hints(columns={"value": {"partition": True}})
-    elif hint == "sort":
-        altertable_adapter(replacement, sort="value")
-    else:
-        altertable_adapter(replacement, partition=[] if hint == "reset" else "value")
-
-    with pytest.raises(PipelineStepFailed, match="layout hints require append or merge"):
-        run_pipeline([valid, replacement])
 
     assert server.uploads == []
     assert not any(

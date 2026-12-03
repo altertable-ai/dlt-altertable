@@ -48,6 +48,7 @@ from dlt_altertable.merge import (
     MergeThenDeleteJob,
     completed_staging_tables,
     merge_statements,
+    replace_statements,
     stage_file,
     staging_config,
 )
@@ -96,7 +97,7 @@ class AltertableJobClient(DestinationClient, WithStateSync, WithSqlClient):
         tables = super().verify_schema(only_tables or (), new_jobs or ())
         for table in tables:
             table_name = cast(str, table["name"])
-            if self._requires_staging(table_name):
+            if self._requires_staged_merge(table_name):
                 root = get_root_table(self.schema.tables, table_name)
                 chain = self._table_chain(cast(str, root["name"]))
                 upsert_params(cast(TTableSchema, chain[0]), allow_hard_delete=True)
@@ -124,6 +125,10 @@ class AltertableJobClient(DestinationClient, WithStateSync, WithSqlClient):
         return tables
 
     def _requires_staging(self, table_name: str) -> bool:
+        root = get_root_table(self.schema.tables, table_name)
+        return root.get("write_disposition") == "replace" or self._requires_staged_merge(table_name)
+
+    def _requires_staged_merge(self, table_name: str) -> bool:
         root = get_root_table(self.schema.tables, table_name)
         return root.get("write_disposition") == "merge" and (
             has_column_with_prop(root, "hard_delete")
@@ -274,6 +279,12 @@ class AltertableJobClient(DestinationClient, WithStateSync, WithSqlClient):
         if not staging_tables:
             altertable_api.execute_sql(self.dataset_config, load_receipt_sql)
             return
+        if destination_state().get("replaced_tables"):
+            raise DestinationTerminalException(
+                f"Load {load_id} was started by dlt-altertable 0.2, which already overwrote "
+                "replaced tables with some of its files. Drop it with "
+                "pipeline.drop_pending_packages() and run the pipeline again."
+            )
         staged = staging_config(self.dataset_config, load_id)
         receipt_sql = (
             "SELECT 1 FROM "
@@ -295,7 +306,12 @@ class AltertableJobClient(DestinationClient, WithStateSync, WithSqlClient):
                 chain = self._table_chain(root)
                 for table in chain:
                     create_or_evolve_table(self.dataset_config, table)
-                statements.extend(merge_statements(chain, self.sql_client, staging_tables))
+                publish_statements = (
+                    replace_statements
+                    if chain[0]["write_disposition"] == "replace"
+                    else merge_statements
+                )
+                statements.extend(publish_statements(chain, self.sql_client, staging_tables))
             statements.extend([f"{load_receipt_sql};", "COMMIT;"])
             try:
                 altertable_api.execute_sql(self.dataset_config, "\n".join(statements))

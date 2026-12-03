@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import dlt
@@ -9,7 +10,7 @@ from dlt.common.destination.exceptions import (
 from dlt.pipeline.exceptions import PipelineStepFailed
 
 import dlt_altertable.api
-from dlt_altertable import altertable
+from dlt_altertable import altertable, altertable_adapter
 from dlt_altertable.configuration import AltertableClientConfiguration
 from dlt_altertable.job_client import AltertableJobClient
 from tests.conftest import DESTINATION_OPTIONS, FakeResponse
@@ -345,3 +346,64 @@ def test_malformed_state_response_is_not_empty_storage(server, monkeypatch, pipe
     with pytest.raises(PipelineStepFailed, match="Malformed query response"):
         pipeline.sync_destination()
     assert pipeline.state == state
+
+
+def replaced_deals(rows):
+    return dlt.resource(rows, name="deals", write_disposition="replace", max_table_nesting=1)
+
+
+def deal_ids_and_items(connection: "duckdb.DuckDBPyConnection") -> tuple[list, list]:
+    return (
+        connection.execute("SELECT id FROM lakehouse.raw.deals ORDER BY id").fetchall(),
+        connection.execute("SELECT value FROM lakehouse.raw.deals__items").fetchall(),
+    )
+
+
+@pytest.mark.ducklake
+def test_a_failed_replace_keeps_the_previous_tables_until_its_resume_commits(
+    local_pipeline: dlt.Pipeline,
+    connection: "duckdb.DuckDBPyConnection",
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    local_pipeline.run(replaced_deals([{"id": 1, "items": ["old"]}]))
+    monkeypatch.setenv("NORMALIZE__DATA_WRITER__FILE_MAX_ITEMS", "1")
+    upload = dlt_altertable.api.post_parquet
+    uploads = 0
+
+    def fail_the_second_upload(config, endpoint, params, path, action):
+        nonlocal uploads
+        uploads += 1
+        if uploads == 2:
+            raise DestinationTransientException("injected upload failure")
+        upload(config, endpoint, params, path, action)
+
+    monkeypatch.setattr(dlt_altertable.api, "post_parquet", fail_the_second_upload)
+
+    with pytest.raises(PipelineStepFailed):
+        local_pipeline.run(replaced_deals([{"id": 10, "items": ["new"]}, {"id": 20, "items": []}]))
+
+    assert deal_ids_and_items(connection) == ([(1,)], [("old",)])
+
+    local_pipeline.load()
+
+    assert deal_ids_and_items(connection) == ([(10,), (20,)], [("new",)])
+
+
+@pytest.mark.ducklake
+def test_a_partitioned_replace_writes_partitioned_files(
+    local_pipeline: dlt.Pipeline, tmp_path: Path
+) -> None:
+    local_pipeline.run(altertable_adapter(replaced_deals([{"id": 1, "items": []}]), partition="id"))
+
+    assert list((tmp_path / "data").rglob("id=1/*.parquet"))
+
+
+@pytest.mark.ducklake
+def test_an_empty_replace_clears_the_table_and_its_children(
+    local_pipeline: dlt.Pipeline, connection: "duckdb.DuckDBPyConnection"
+) -> None:
+    local_pipeline.run(replaced_deals([{"id": 1, "items": ["old"]}]))
+
+    local_pipeline.run(replaced_deals([]))
+
+    assert deal_ids_and_items(connection) == ([], [])

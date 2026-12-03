@@ -182,6 +182,21 @@ def _root_staging_statements(
     return statements
 
 
+def replace_statements(
+    table_chain: Sequence[PreparedTableSchema],
+    sql_client: AltertableSqlClient,
+    staging_tables: Mapping[str, Sequence[str]],
+) -> list[str]:
+    statements = []
+    for table in table_chain:
+        table_name = cast(str, table["name"])
+        target_table_name, _ = sql_client.get_qualified_table_names(table_name)
+        source_sql = _staging_source_sql(table_name, sql_client, staging_tables)
+        statements.append(f"DELETE FROM {target_table_name};")
+        statements.append(f"INSERT INTO {target_table_name} BY NAME {source_sql};")
+    return statements
+
+
 def merge_statements(
     table_chain: Sequence[PreparedTableSchema],
     sql_client: AltertableSqlClient,
