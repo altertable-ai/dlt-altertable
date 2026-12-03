@@ -116,9 +116,8 @@ resource = altertable_adapter(
 pipeline.run(resource)
 ```
 
-Pass `partition=[]` to reset. Sort keys apply only to new tables: appends and replaces write sorted
-files that filters on those keys can skip, and upserts write unsorted files until compaction sorts
-them.
+Pass `partition=[]` to reset. Sort keys apply only to new tables. Loads then write files sorted on
+them, which filters on those keys can skip; upserts write unsorted files until compaction sorts them.
 Directions are `asc` (default) or `desc`.
 
 ## Descriptions
