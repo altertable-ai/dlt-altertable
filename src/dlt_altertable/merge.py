@@ -38,7 +38,6 @@ class MergeThenDeleteJob(SqlMergeFollowupJob):
     @classmethod
     @override
     def _new_temp_table_name(cls, table_name: str, op: str, sql_client: SqlClientBase[Any]) -> str:
-        # dlt splices the temp table name into its SQL unquoted (sql_jobs.py:635)
         return escape_postgres_identifier(super()._new_temp_table_name(table_name, op, sql_client))
 
     @classmethod
@@ -256,7 +255,6 @@ def merge_statements(
             _staging_table_statement(cast(str, table["name"]), sql_client, staging_tables)
             for table in table_chain
         ]
-    # dlt's _to_temp_table omits the terminator (sql_jobs.py:635), and one request runs them all
     statements.extend(
         f"{statement.rstrip().removesuffix(';')};"
         for statement in MergeThenDeleteJob.generate_sql(table_chain, sql_client)
@@ -269,8 +267,6 @@ def merge_statements(
 def _orphaned_children_deletes(
     table_chain: Sequence[PreparedTableSchema], sql_client: AltertableSqlClient
 ) -> list[str]:
-    """dlt's scd2 inserts the staged children of a version it kept, so with a user row version
-    they point at a parent that is never stored (sql_jobs.py:1490)."""
     tables = {table["name"]: cast(TTableSchema, table) for table in table_chain}
     statements = []
     for table in table_chain[1:]:

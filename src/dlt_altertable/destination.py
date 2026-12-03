@@ -35,7 +35,6 @@ def primary_key_columns(table: TTableSchema) -> list[str]:
 
 
 def row_key_column(table: TTableSchema) -> str | None:
-    """The column child rows point at: scd2 roots key rows by their version hash."""
     return get_first_column_name_with_prop(table, "row_key") or get_first_column_name_with_prop(
         table, "x-row-version"
     )
