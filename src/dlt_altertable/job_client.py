@@ -35,7 +35,7 @@ from dlt.destinations.utils import (
 
 from dlt_altertable import api as altertable_api
 from dlt_altertable.configuration import DATASET_NAME_HINT, AltertableClientConfiguration
-from dlt_altertable.destination import is_upsert, upsert_params
+from dlt_altertable.destination import is_scd2, is_upsert, upsert_params
 from dlt_altertable.layout import (
     PARTITION_HINT,
     SORT_HINT,
@@ -102,6 +102,11 @@ class AltertableJobClient(DestinationClient, WithStateSync, WithSqlClient):
                 chain = self._table_chain(cast(str, root["name"]))
                 if is_upsert(root):
                     upsert_params(cast(TTableSchema, chain[0]), allow_hard_delete=True)
+                elif is_scd2(root) and has_column_with_prop(root, "hard_delete"):
+                    raise DestinationTerminalException(
+                        f"Table {root['name']}: scd2 does not apply the hard_delete column hint. "
+                        "It retires the records missing from a load."
+                    )
                 MergeThenDeleteJob.generate_sql(chain, self.sql_client)
             else:
                 upsert_params(cast(TTableSchema, table))

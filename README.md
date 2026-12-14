@@ -83,9 +83,10 @@ Upsert requires a non-nullable primary key. In the example, `dedup_sort` keeps t
 ascending `dedup_sort`.
 
 `scd2` and `delete-insert` follow [dlt's merge strategies](https://dlthub.com/docs/general-usage/merge-loading)
-and commit each load in one transaction. `scd2` retires records missing from a load. `delete-insert`
-replaces the stored rows that share a loaded `primary_key` or `merge_key`, without comparing
-`dedup_sort` with stored rows. `insert-only` and `cdc` are unsupported.
+and commit each load in one transaction. `scd2` retires records missing from a load and rejects
+`hard_delete`. `delete-insert` replaces the stored rows that share a loaded `primary_key` or
+`merge_key`, without comparing `dedup_sort` with stored rows. `insert-only` and `cdc` are
+unsupported.
 
 Nested data defaults to JSON strings (`max_table_nesting=0`). Set
 `altertable(naming_convention="snake_case", max_table_nesting=None)` to flatten objects into columns
