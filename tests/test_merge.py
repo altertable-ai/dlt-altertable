@@ -229,6 +229,34 @@ def test_hard_delete_uses_the_latest_cursor_across_files_and_existing_rows(
 
 
 @pytest.mark.ducklake
+def test_flat_merge_chooses_the_latest_row_matching_the_source_filter(
+    local_pipeline: dlt.Pipeline, connection: "duckdb.DuckDBPyConnection"
+) -> None:
+    columns: TTableSchemaColumns = {
+        "deleted": {"hard_delete": True},
+        "version": {"dedup_sort": "desc"},
+    }
+    local_pipeline.run(
+        deals([{"id": 1, "version": 1, "region": "eu", "deleted": False}], columns=columns)
+    )
+
+    local_pipeline.run(
+        deals(
+            [
+                {"id": 1, "version": 2, "region": "eu", "deleted": True},
+                {"id": 1, "version": 3, "region": "us", "deleted": False},
+                {"id": 2, "version": 2, "region": "eu", "deleted": False},
+                {"id": 2, "version": 3, "region": "us", "deleted": True},
+            ],
+            columns=columns,
+        ),
+        write_disposition={"disposition": "merge", "source_filter": "deals.region = 'eu'"},
+    )
+
+    assert connection.execute("SELECT id, version FROM lakehouse.raw.deals").fetchall() == [(2, 2)]
+
+
+@pytest.mark.ducklake
 def test_a_filtered_hard_delete_merge_leaves_excluded_parents_and_children(
     connection: "duckdb.DuckDBPyConnection", local_pipeline: dlt.Pipeline
 ) -> None:
@@ -471,7 +499,15 @@ def test_nested_merge_rejects_ambiguous_duplicate_parent_snapshots(
     local_pipeline.run(deals([{"id": 1, "items": ["old"]}]))
 
     with pytest.raises(PipelineStepFailed, match="one row per primary key"):
-        local_pipeline.run(deals([{"id": 1, "items": ["first"]}, {"id": 1, "items": ["second"]}]))
+        local_pipeline.run(
+            deals(
+                [
+                    {"id": 1, "region": "eu", "items": ["first"]},
+                    {"id": 1, "region": "us", "items": ["second"]},
+                ]
+            ),
+            write_disposition={"disposition": "merge", "source_filter": "region = 'eu'"},
+        )
 
     assert connection.execute("SELECT value FROM lakehouse.raw.deals__items").fetchall() == [
         ("old",)
