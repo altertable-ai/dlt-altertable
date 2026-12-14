@@ -17,7 +17,7 @@ from dlt.common.utils import merge_row_counts
 
 from dlt_altertable import api as altertable_api
 from dlt_altertable.configuration import AltertableClientConfiguration
-from dlt_altertable.destination import altertable, primary_key_columns
+from dlt_altertable.destination import altertable, is_scd2, primary_key_columns
 from dlt_altertable.job_client import AltertableJobClient
 from dlt_altertable.table_schema import qualified_table_name
 
@@ -139,7 +139,7 @@ def table_contract(
         return None
     table = table_definitions[0]
     disposition = table.get("write_disposition") or DEFAULT_WRITE_DISPOSITION
-    keeps_history = table.get("x-merge-strategy") == "scd2"
+    keeps_history = is_scd2(table)
     key_columns = (
         primary_key_columns(table) if disposition in (MERGE, REPLACE) and not keeps_history else []
     )

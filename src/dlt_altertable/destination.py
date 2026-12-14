@@ -37,6 +37,10 @@ def is_upsert(table: TTableSchema | PreparedTableSchema) -> bool:
     return table.get("x-merge-strategy") in (None, "upsert")
 
 
+def is_scd2(table: TTableSchema | PreparedTableSchema) -> bool:
+    return table.get("x-merge-strategy") == "scd2"
+
+
 def unsupported_merge_configuration(
     table: TTableSchema, *, allow_hard_delete: bool = False
 ) -> str | None:

@@ -26,7 +26,7 @@ from dlt.destinations.sql_jobs import SqlMergeFollowupJob
 
 from dlt_altertable import api as altertable_api
 from dlt_altertable.configuration import AltertableClientConfiguration
-from dlt_altertable.destination import is_upsert
+from dlt_altertable.destination import is_scd2, is_upsert
 from dlt_altertable.sql_client import AltertableSqlClient
 from dlt_altertable.table_schema import (
     aligned_parquet,
@@ -261,9 +261,7 @@ def merge_statements(
         for statement in MergeThenDeleteJob.generate_sql(table_chain, sql_client)
     )
     root = cast(TTableSchema, table_chain[0])
-    scd2_with_row_version_column = root.get("x-merge-strategy") == "scd2" and has_column_with_prop(
-        root, "row_key"
-    )
+    scd2_with_row_version_column = is_scd2(root) and has_column_with_prop(root, "row_key")
     if scd2_with_row_version_column:
         statements.extend(
             _orphan_cleanup_statements(cast(Sequence[TTableSchema], table_chain), sql_client)
