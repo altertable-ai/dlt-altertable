@@ -155,8 +155,10 @@ def _root_staging_statements(
     source_sql = _staging_source_sql(root_table_name, sql_client, staging_tables)
     if len(table_chain) == 1:
         order = f"{cursor_column} DESC NULLS LAST" if cursor_column else primary_key_sql
+        source_filter, _ = MergeThenDeleteJob.get_merge_conditions(root_table, sql_client)
+        where = f" WHERE {source_filter}" if source_filter else ""
         source_sql = (
-            f"SELECT * FROM ({source_sql}) "
+            f"SELECT * FROM ({source_sql}) AS {escape_postgres_identifier(root_table_name)}{where} "
             f"QUALIFY row_number() OVER (PARTITION BY {primary_key_sql} ORDER BY {order}) = 1"
         )
     statements = [f"CREATE OR REPLACE TABLE {staging_table_name} AS {source_sql};"]
