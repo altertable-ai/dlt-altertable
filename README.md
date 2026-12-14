@@ -8,7 +8,7 @@
 Load [dlt](https://dlthub.com) sources into the [Altertable](https://altertable.ai) lakehouse,
 then [query them](https://altertable.ai/docs/lakehouse/sql-engine) or read them back from Python.
 
-- **Upsert merges**: by primary key, with child tables and hard deletes.
+- **Merges**: upsert by primary key with child tables and hard deletes, `scd2`, or `delete-insert`.
 - **Schema evolution**: new columns appear automatically; descriptions become catalog comments.
 - **Resumable runs**: incremental state survives fresh runners.
 - **Verified loads**: `verify_load` reads the last load back and reports problems.
@@ -92,7 +92,7 @@ Nested data defaults to JSON strings (`max_table_nesting=0`). Set
 `altertable(naming_convention="snake_case", max_table_nesting=None)` to flatten objects into columns
 and lists into child tables.
 
-Nested merges replace children and require one root per primary key per load.
+Nested upserts replace children and require one root per primary key per load.
 With child tables or `hard_delete`, send complete records when inserting or updating:
 omitted fields become null and omitted lists are cleared.
 Flat upserts without `hard_delete` preserve columns absent from incoming files and reject
