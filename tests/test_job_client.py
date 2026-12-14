@@ -34,10 +34,17 @@ def pipeline(tmp_path):
     [
         ({"primary_key": None}, "merge without a primary_key"),
         (
-            {"write_disposition": {"disposition": "merge", "strategy": "scd2"}},
-            "`scd2` merge strategy not supported",
+            {"write_disposition": {"disposition": "merge", "strategy": "insert-only"}},
+            "`insert-only` merge strategy not supported",
         ),
         ({"merge_key": "value"}, "merge_key"),
+        (
+            {
+                "write_disposition": {"disposition": "merge", "strategy": "scd2"},
+                "columns": {"deleted": {"hard_delete": True}},
+            },
+            "scd2 does not apply the hard_delete column hint",
+        ),
         (
             {"columns": {"deleted": {"hard_delete": True}, "value": {"hard_delete": True}}},
             'multiple "hard_delete"',
@@ -69,8 +76,9 @@ def pipeline(tmp_path):
     ],
     ids=[
         "missing_primary_key",
-        "scd2",
+        "insert_only",
         "merge_key",
+        "scd2_hard_delete",
         "multiple_hard_delete_hints",
         "ascending_dedup_sort",
         "nullable_primary_key",

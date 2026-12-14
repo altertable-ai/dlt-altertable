@@ -1,7 +1,7 @@
 from collections.abc import Mapping, Sequence
 from copy import copy
 from hashlib import sha256
-from typing import cast, override
+from typing import Any, cast, override
 
 import pyarrow.parquet as pq
 from dlt.common.data_writers.escape import escape_duckdb_literal, escape_postgres_identifier
@@ -9,17 +9,26 @@ from dlt.common.destination.client import PreparedTableSchema
 from dlt.common.destination.exceptions import DestinationTerminalException
 from dlt.common.exceptions import TerminalValueError
 from dlt.common.schema import TTableSchema
-from dlt.common.schema.utils import get_columns_names_with_prop, get_dedup_sort_tuple
+from dlt.common.schema.utils import (
+    get_active_record_timestamp,
+    get_columns_names_with_prop,
+    get_dedup_sort_tuple,
+    get_first_column_name_with_prop,
+    get_validity_column_names,
+    has_column_with_prop,
+)
 from dlt.common.storages.load_package import (
     commit_load_package_state,
     destination_state,
     load_package_state,
 )
 from dlt.common.storages.load_storage import ParsedLoadJobFileName
+from dlt.destinations.sql_client import SqlClientBase
 from dlt.destinations.sql_jobs import SqlMergeFollowupJob
 
 from dlt_altertable import api as altertable_api
 from dlt_altertable.configuration import AltertableClientConfiguration
+from dlt_altertable.destination import is_scd2, is_upsert
 from dlt_altertable.sql_client import AltertableSqlClient
 from dlt_altertable.table_schema import (
     aligned_parquet,
@@ -29,6 +38,11 @@ from dlt_altertable.table_schema import (
 
 
 class MergeThenDeleteJob(SqlMergeFollowupJob):
+    @classmethod
+    @override
+    def _new_temp_table_name(cls, table_name: str, op: str, sql_client: SqlClientBase[Any]) -> str:
+        return escape_postgres_identifier(super()._new_temp_table_name(table_name, op, sql_client))
+
     @classmethod
     @override
     def gen_upsert_merge_sql(
@@ -199,7 +213,17 @@ def replace_statements(
     return statements
 
 
-def merge_statements(
+def _staging_table_statement(
+    table_name: str,
+    sql_client: AltertableSqlClient,
+    staging_tables: Mapping[str, Sequence[str]],
+) -> str:
+    _, staging_table_name = sql_client.get_qualified_table_names(table_name)
+    source_sql = _staging_source_sql(table_name, sql_client, staging_tables)
+    return f"CREATE OR REPLACE TABLE {staging_table_name} AS {source_sql};"
+
+
+def _upsert_staging_statements(
     table_chain: Sequence[PreparedTableSchema],
     sql_client: AltertableSqlClient,
     staging_tables: Mapping[str, Sequence[str]],
@@ -210,8 +234,7 @@ def merge_statements(
     for table in table_chain[1:]:
         table_name = cast(str, table["name"])
         _, staging_table_name = sql_client.get_qualified_table_names(table_name)
-        source_sql = _staging_source_sql(table_name, sql_client, staging_tables)
-        statements.append(f"CREATE OR REPLACE TABLE {staging_table_name} AS {source_sql};")
+        statements.append(_staging_table_statement(table_name, sql_client, staging_tables))
         root_key_column = escape_postgres_identifier(
             MergeThenDeleteJob.get_root_key_col(table_chain, table, "", "")
         )
@@ -222,5 +245,69 @@ def merge_statements(
             f"DELETE FROM {staging_table_name} WHERE {root_key_column} NOT IN "
             f"(SELECT {root_row_key_column} FROM {staging_root_table_name});"
         )
-    statements.extend(MergeThenDeleteJob.generate_sql(table_chain, sql_client))
+    return statements
+
+
+def merge_statements(
+    table_chain: Sequence[PreparedTableSchema],
+    sql_client: AltertableSqlClient,
+    staging_tables: Mapping[str, Sequence[str]],
+) -> list[str]:
+    if is_upsert(table_chain[0]):
+        statements = _upsert_staging_statements(table_chain, sql_client, staging_tables)
+    else:
+        statements = [
+            _staging_table_statement(cast(str, table["name"]), sql_client, staging_tables)
+            for table in table_chain
+        ]
+    root = cast(TTableSchema, table_chain[0])
+    scd2_with_row_version_column = is_scd2(root) and has_column_with_prop(root, "row_key")
+    if scd2_with_row_version_column:
+        statements.extend(
+            _staged_orphan_deletes(cast(Sequence[TTableSchema], table_chain), sql_client)
+        )
+    statements.extend(
+        f"{statement.rstrip().removesuffix(';')};"
+        for statement in MergeThenDeleteJob.generate_sql(table_chain, sql_client)
+    )
+    return statements
+
+
+def _staged_orphan_deletes(
+    table_chain: Sequence[TTableSchema], sql_client: AltertableSqlClient
+) -> list[str]:
+    root = table_chain[0]
+    root_table_name, _ = sql_client.get_qualified_table_names(cast(str, root["name"]))
+    row_version = escape_postgres_identifier(
+        cast(str, get_first_column_name_with_prop(root, "x-row-version"))
+    )
+    valid_to = escape_postgres_identifier(cast(str, get_validity_column_names(root)[1]))
+    active_record_timestamp = get_active_record_timestamp(root)
+    is_active = (
+        f"{valid_to} IS NULL"
+        if active_record_timestamp is None
+        else f"{valid_to} = {escape_duckdb_literal(active_record_timestamp)}"
+    )
+    new_versions = (
+        f" WHERE {row_version} NOT IN "
+        f"(SELECT {row_version} FROM {root_table_name} WHERE {is_active})"
+    )
+    tables = {table["name"]: table for table in table_chain}
+    statements = []
+    for table in table_chain[1:]:
+        parent = tables[table["parent"]]
+        _, staging_table_name = sql_client.get_qualified_table_names(cast(str, table["name"]))
+        _, staging_parent_name = sql_client.get_qualified_table_names(cast(str, parent["name"]))
+        parent_key = escape_postgres_identifier(
+            cast(str, get_first_column_name_with_prop(table, "parent_key"))
+        )
+        parent_row_key = escape_postgres_identifier(
+            cast(str, get_first_column_name_with_prop(parent, "row_key"))
+        )
+        stored_parents = f"SELECT {parent_row_key} FROM {staging_parent_name}" + (
+            new_versions if parent is root else ""
+        )
+        statements.append(
+            f"DELETE FROM {staging_table_name} WHERE {parent_key} NOT IN ({stored_parents});"
+        )
     return statements
