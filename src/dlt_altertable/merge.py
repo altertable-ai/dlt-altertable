@@ -10,9 +10,11 @@ from dlt.common.destination.exceptions import DestinationTerminalException
 from dlt.common.exceptions import TerminalValueError
 from dlt.common.schema import TTableSchema
 from dlt.common.schema.utils import (
+    get_active_record_timestamp,
     get_columns_names_with_prop,
     get_dedup_sort_tuple,
     get_first_column_name_with_prop,
+    get_validity_column_names,
     has_column_with_prop,
 )
 from dlt.common.storages.load_package import (
@@ -256,36 +258,54 @@ def merge_statements(
             _staging_table_statement(cast(str, table["name"]), sql_client, staging_tables)
             for table in table_chain
         ]
-    statements.extend(
-        f"{statement.rstrip().removesuffix(';')};"
-        for statement in MergeThenDeleteJob.generate_sql(table_chain, sql_client)
-    )
     root = cast(TTableSchema, table_chain[0])
     scd2_with_row_version_column = is_scd2(root) and has_column_with_prop(root, "row_key")
     if scd2_with_row_version_column:
         statements.extend(
-            _orphan_cleanup_statements(cast(Sequence[TTableSchema], table_chain), sql_client)
+            _staged_orphan_deletes(cast(Sequence[TTableSchema], table_chain), sql_client)
         )
+    statements.extend(
+        f"{statement.rstrip().removesuffix(';')};"
+        for statement in MergeThenDeleteJob.generate_sql(table_chain, sql_client)
+    )
     return statements
 
 
-def _orphan_cleanup_statements(
+def _staged_orphan_deletes(
     table_chain: Sequence[TTableSchema], sql_client: AltertableSqlClient
 ) -> list[str]:
+    root = table_chain[0]
+    root_table_name, _ = sql_client.get_qualified_table_names(cast(str, root["name"]))
+    row_version = escape_postgres_identifier(
+        cast(str, get_first_column_name_with_prop(root, "x-row-version"))
+    )
+    valid_to = escape_postgres_identifier(cast(str, get_validity_column_names(root)[1]))
+    active_record_timestamp = get_active_record_timestamp(root)
+    is_active = (
+        f"{valid_to} IS NULL"
+        if active_record_timestamp is None
+        else f"{valid_to} = {escape_duckdb_literal(active_record_timestamp)}"
+    )
+    new_versions = (
+        f" WHERE {row_version} NOT IN "
+        f"(SELECT {row_version} FROM {root_table_name} WHERE {is_active})"
+    )
     tables = {table["name"]: table for table in table_chain}
     statements = []
     for table in table_chain[1:]:
         parent = tables[table["parent"]]
-        parent_table_name, _ = sql_client.get_qualified_table_names(cast(str, parent["name"]))
-        table_name, _ = sql_client.get_qualified_table_names(cast(str, table["name"]))
+        _, staging_table_name = sql_client.get_qualified_table_names(cast(str, table["name"]))
+        _, staging_parent_name = sql_client.get_qualified_table_names(cast(str, parent["name"]))
         parent_key = escape_postgres_identifier(
             cast(str, get_first_column_name_with_prop(table, "parent_key"))
         )
         parent_row_key = escape_postgres_identifier(
             cast(str, get_first_column_name_with_prop(parent, "row_key"))
         )
+        stored_parents = f"SELECT {parent_row_key} FROM {staging_parent_name}" + (
+            new_versions if parent is root else ""
+        )
         statements.append(
-            f"DELETE FROM {table_name} "
-            f"WHERE {parent_key} NOT IN (SELECT {parent_row_key} FROM {parent_table_name});"
+            f"DELETE FROM {staging_table_name} WHERE {parent_key} NOT IN ({stored_parents});"
         )
     return statements

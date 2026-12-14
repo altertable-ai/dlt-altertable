@@ -512,33 +512,44 @@ def test_scd2_retires_changed_and_missing_records(
 
 
 @pytest.mark.ducklake
+@pytest.mark.parametrize(
+    "active_record_timestamp", [None, "9999-12-31"], ids=["null_marker", "custom_marker"]
+)
 def test_scd2_with_a_row_version_column_links_children_only_to_stored_versions(
-    local_pipeline: dlt.Pipeline, connection: "duckdb.DuckDBPyConnection"
+    local_pipeline: dlt.Pipeline,
+    connection: "duckdb.DuckDBPyConnection",
+    active_record_timestamp: str | None,
 ) -> None:
     def contacts(rows: list[dict[str, Any]]) -> DltResource:
         return dlt.resource(
             rows,
             name="contacts",
-            max_table_nesting=1,
+            max_table_nesting=2,
             write_disposition={
                 "disposition": "merge",
                 "strategy": "scd2",
                 "row_version_column_name": "version_hash",
+                "active_record_timestamp": active_record_timestamp,
             },
         )
 
-    unchanged = {"id": 1, "email": "a", "version_hash": "a1", "tags": ["x"]}
-    local_pipeline.run(
-        contacts([unchanged, {"id": 2, "email": "b", "version_hash": "b1", "tags": ["y"]}])
-    )
-    local_pipeline.run(
-        contacts([unchanged, {"id": 2, "email": "b2", "version_hash": "b2", "tags": ["z"]}])
-    )
+    def contact(id: int, email: str, version_hash: str, sku: str) -> dict[str, Any]:
+        return {
+            "id": id,
+            "email": email,
+            "version_hash": version_hash,
+            "orders": [{"sku": sku, "notes": [f"{sku}-note"]}],
+        }
+
+    unchanged = contact(1, "a", "a1", "x")
+    local_pipeline.run(contacts([unchanged, contact(2, "b", "b1", "y")]))
+    local_pipeline.run(contacts([unchanged, contact(2, "b2", "b2", "z")]))
 
     assert connection.execute(
-        "SELECT t.value, c.email FROM lakehouse.raw.contacts__tags AS t "
-        "LEFT JOIN lakehouse.raw.contacts AS c ON t._dlt_parent_id = c._dlt_id ORDER BY t.value"
-    ).fetchall() == [("x", "a"), ("y", "b"), ("z", "b2")]
+        "SELECT n.value, o.sku, c.email FROM lakehouse.raw.contacts__orders__notes AS n "
+        "LEFT JOIN lakehouse.raw.contacts__orders AS o ON n._dlt_parent_id = o._dlt_id "
+        "LEFT JOIN lakehouse.raw.contacts AS c ON o._dlt_parent_id = c._dlt_id ORDER BY n.value"
+    ).fetchall() == [("x-note", "x", "a"), ("y-note", "y", "b"), ("z-note", "z", "b2")]
 
 
 @pytest.mark.ducklake
