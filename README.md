@@ -12,6 +12,7 @@ then [query them](https://altertable.ai/docs/lakehouse/sql-engine) or read them 
 - **Schema evolution**: new columns appear automatically; descriptions become catalog comments.
 - **Resumable runs**: incremental state survives fresh runners.
 - **Verified loads**: `verify_load` reads the last load back and reports problems.
+- **Local testing**: [test your pipelines](#test-your-pipelines) against a mock of the Altertable API.
 
 ## Install and configure
 
@@ -69,6 +70,66 @@ pipeline = dlt.pipeline(pipeline_name="crm", destination=altertable, dataset_nam
 pipeline.run(contacts())
 print(pipeline.dataset().contacts.arrow())
 ```
+
+## Test your pipelines
+
+The best way to test a pipeline is to run it against
+[altertable-mock](https://github.com/altertable-ai/altertable-mock), a local server that mocks the
+Altertable API. Your tests run real loads, merges, and queries through this destination, without an
+Altertable account.
+
+Start the mock:
+
+```bash
+docker run --rm -d --name altertable-mock -p 127.0.0.1:15100:15000 \
+  -e ALTERTABLE_MOCK_USERS=test:test \
+  ghcr.io/altertable-ai/altertable-mock:latest
+```
+
+Point the destination at it in a pytest fixture, then load your own resource:
+
+```python
+from uuid import uuid4
+
+import dlt
+import pytest
+from dlt_altertable import altertable, verify_load
+
+from my_project.resources import contacts
+
+
+@pytest.fixture
+def pipeline(tmp_path):
+    return dlt.pipeline(
+        pipeline_name="crm_test",
+        destination=altertable(
+            host="127.0.0.1",
+            port=15100,
+            tls=False,
+            catalog="memory",
+            username="test",
+            password="test",
+        ),
+        dataset_name=f"crm_{uuid4().hex}",
+        pipelines_dir=str(tmp_path),
+    )
+
+
+def test_contacts_are_merged(pipeline):
+    pipeline.run(contacts())
+    pipeline.run(contacts())
+
+    assert verify_load(pipeline) == []
+    assert pipeline.dataset().contacts.arrow().num_rows == 2
+```
+
+- Pass the connection settings to `altertable(...)` as shown. They take precedence over
+  `.dlt/secrets.toml`, so a test cannot load into your real catalog.
+- Keep `catalog="memory"`, the mock's default catalog.
+- Use a new `dataset_name` and `pipelines_dir` for each test to isolate its tables and state.
+
+The mock discards its data when it stops: `docker stop altertable-mock`. To run it in GitHub Actions,
+declare it as a service container, as [this repository's CI](https://github.com/altertable-ai/dlt-altertable/blob/main/.github/workflows/ci.yml) does.
 
 ## Loading
 
@@ -175,7 +236,7 @@ uvx ty check src
 
 Install the Git hooks with `uvx pre-commit install`.
 
-Run HTTP integration tests against [altertable-mock](https://github.com/altertable-ai/altertable-mock):
+Run this repository's HTTP integration tests against altertable-mock:
 
 ```bash
 docker run --rm -d --name dlt-altertable-mock -p 127.0.0.1:15100:15000 \
