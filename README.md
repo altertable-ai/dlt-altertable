@@ -74,7 +74,7 @@ if __name__ == "__main__":
 
 ## Test your pipelines
 
-The best way to test a pipeline is to run it against
+Test your resources by loading them into
 [altertable-mock](https://github.com/altertable-ai/altertable-mock), a local server that mocks the
 Altertable API. Your tests run real loads, merges, and queries through this destination, without an
 Altertable account.
@@ -124,10 +124,11 @@ def test_contacts_are_merged(pipeline):
     assert pipeline.dataset().contacts.arrow().num_rows == 2
 ```
 
-- Pass the connection settings to `altertable(...)` as shown. They take precedence over
-  `.dlt/secrets.toml`, so a test cannot load into your real catalog.
+- Pass the connection settings to `altertable(...)` as shown. They take precedence over environment
+  variables and `.dlt/secrets.toml`, so this pipeline only loads into the mock.
 - Keep `catalog="memory"`, the mock's default catalog.
-- Use a new `dataset_name` and `pipelines_dir` for each test to isolate its tables and state.
+- Use a new `dataset_name` and `pipelines_dir` for each test to isolate its tables and state from
+  other tests and real runs.
 
 The mock discards its data when it stops: `docker stop altertable-mock`. To run it in GitHub Actions,
 declare it as a service container, as [this repository's CI](https://github.com/altertable-ai/dlt-altertable/blob/main/.github/workflows/ci.yml) does.
