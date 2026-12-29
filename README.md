@@ -124,14 +124,13 @@ def test_reloading_contacts_does_not_duplicate_them(pipeline):
     assert ids == [(1,), (2,)]
 ```
 
-- Pass the connection settings to `altertable(...)` as shown. They take precedence over environment
-  variables and `.dlt/secrets.toml`, so this pipeline only loads into the mock.
+- Settings passed to `altertable(...)` override environment variables and `.dlt/secrets.toml`, so
+  this pipeline only loads into the mock.
 - Keep `catalog="memory"`, the mock's default catalog.
-- Use a new `dataset_name` and `pipelines_dir` for each test to isolate its tables and state from
-  other tests and real runs.
+- A new `dataset_name` and `pipelines_dir` isolate each test from other tests and real runs.
 
-The mock discards its data when it stops: `docker stop altertable-mock`. To run it in GitHub Actions,
-declare it as a service container, as [this repository's CI](https://github.com/altertable-ai/dlt-altertable/blob/main/.github/workflows/ci.yml) does.
+`docker stop altertable-mock` discards the data. In GitHub Actions, run the mock as a service
+container, like [this repository's CI](https://github.com/altertable-ai/dlt-altertable/blob/main/.github/workflows/ci.yml).
 
 ## Loading
 
