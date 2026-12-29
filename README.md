@@ -94,7 +94,7 @@ from uuid import uuid4
 
 import dlt
 import pytest
-from dlt_altertable import altertable, verify_load
+from dlt_altertable import altertable
 
 from my_project.resources import contacts
 
@@ -116,12 +116,12 @@ def pipeline(tmp_path):
     )
 
 
-def test_contacts_are_merged(pipeline):
+def test_reloading_contacts_does_not_duplicate_them(pipeline):
     pipeline.run(contacts())
     pipeline.run(contacts())
 
-    assert verify_load(pipeline) == []
-    assert pipeline.dataset().contacts.arrow().num_rows == 2
+    ids = pipeline.dataset().contacts.select("id").order_by("id").fetchall()
+    assert ids == [(1,), (2,)]
 ```
 
 - Pass the connection settings to `altertable(...)` as shown. They take precedence over environment
