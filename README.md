@@ -83,7 +83,7 @@ Start the mock:
 
 ```bash
 docker run --rm -d --name altertable-mock -p 127.0.0.1:15100:15000 \
-  -e ALTERTABLE_MOCK_USERS=test:test \
+  -e ALTERTABLE_MOCK_USERS=integration:integration \
   ghcr.io/altertable-ai/altertable-mock:latest
 ```
 
@@ -108,8 +108,8 @@ def pipeline(tmp_path):
             port=15100,
             tls=False,
             catalog="memory",
-            username="test",
-            password="test",
+            username="integration",
+            password="integration",
         ),
         dataset_name=f"crm_{uuid4().hex}",
         pipelines_dir=str(tmp_path),
@@ -238,14 +238,10 @@ uvx ty check src
 
 Install the Git hooks with `uvx pre-commit install`.
 
-Run this repository's HTTP integration tests against altertable-mock:
+Run the HTTP integration tests against the mock from [Test your pipelines](#test-your-pipelines):
 
 ```bash
-docker run --rm -d --name dlt-altertable-mock -p 127.0.0.1:15100:15000 \
-  -e ALTERTABLE_MOCK_USERS=integration:integration \
-  ghcr.io/altertable-ai/altertable-mock:latest
 DLT_ALTERTABLE_INTEGRATION=1 uv run --locked pytest tests/integration
-docker stop dlt-altertable-mock
 ```
 
 [Apache 2.0](LICENSE).
