@@ -66,9 +66,10 @@ def contacts():
     ]
 
 
-pipeline = dlt.pipeline(pipeline_name="crm", destination=altertable, dataset_name="crm")
-pipeline.run(contacts())
-print(pipeline.dataset().contacts.arrow())
+if __name__ == "__main__":
+    pipeline = dlt.pipeline(pipeline_name="crm", destination=altertable, dataset_name="crm")
+    pipeline.run(contacts())
+    print(pipeline.dataset().contacts.arrow())
 ```
 
 ## Test your pipelines
