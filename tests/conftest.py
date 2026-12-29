@@ -118,14 +118,7 @@ class FakeServer:
             landed = {upload.params["table"] for upload in self.uploads}
             return query_response([[t] for t in sorted(landed)])
         if "duckdb_databases" in statement:
-            excluded = {"memory"} if "database_name <> 'memory'" in statement else set()
-            return query_response(
-                [
-                    [name, readonly]
-                    for name, readonly in self.catalogs.items()
-                    if name not in excluded
-                ]
-            )
+            return query_response([[name, readonly] for name, readonly in self.catalogs.items()])
         if statement.startswith("SELECT column_name, data_type"):
             return query_response([[column, "BIGINT", None] for column in self.existing_columns])
         return query_response([[column] for column in self.existing_columns])

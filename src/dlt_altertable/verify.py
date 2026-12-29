@@ -33,8 +33,7 @@ def verify_catalog(**options: Any) -> list[str]:
     config = cast(AltertableClientConfiguration, destination.configuration(destination.spec()))
     attached = altertable_api.execute_sql(
         config,
-        "SELECT database_name, readonly FROM duckdb_databases() "
-        "WHERE NOT internal AND database_name <> 'memory'",
+        "SELECT database_name, readonly FROM duckdb_databases() WHERE type <> 'duckdb'",
     )
 
     catalogs = dict(attached)
@@ -51,7 +50,7 @@ def verify_catalog(**options: Any) -> list[str]:
         ]
     if config.catalog not in loadable:
         return [
-            f"catalog {config.catalog!r} is not attached to {config.host}, which serves "
+            f"catalog {config.catalog!r} is not loadable on {config.host}, which serves "
             f"{sorted(loadable)}"
         ]
     if loadable[config.catalog]:

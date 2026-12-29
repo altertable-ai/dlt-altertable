@@ -232,11 +232,15 @@ def test_a_merge_whose_rows_all_lost_the_cursor_comparison_is_not_a_failure(
     assert verify_load(local_pipeline) == []
 
 
-def test_the_workers_own_memory_database_is_not_a_catalog(server: FakeServer) -> None:
-    server.catalogs = {"memory": False, "lakehouse": False}
+@pytest.mark.ducklake
+@pytest.mark.usefixtures("local_api")
+def test_a_plain_duckdb_database_is_not_a_catalog(connection: "duckdb.DuckDBPyConnection") -> None:
+    connection.execute("ATTACH ':memory:' AS hugging_face")
 
-    assert verify_catalog(**{**DESTINATION_OPTIONS, "catalog": "memory"}) == [
-        "catalog 'memory' is not attached to altertable.test, which serves ['lakehouse']"
+    problems = verify_catalog(**{**DESTINATION_OPTIONS, "catalog": "hugging_face"})
+
+    assert problems == [
+        "catalog 'hugging_face' is not loadable on altertable.test, which serves ['lakehouse']"
     ]
 
 
@@ -256,7 +260,7 @@ def test_a_metadata_catalog_is_not_offered_as_somewhere_to_load(server: FakeServ
     server.catalogs = {"lakehouse": False, "__ducklake_metadata_lakehouse": False}
 
     assert verify_catalog(**{**DESTINATION_OPTIONS, "catalog": "typo"}) == [
-        "catalog 'typo' is not attached to altertable.test, which serves ['lakehouse']"
+        "catalog 'typo' is not loadable on altertable.test, which serves ['lakehouse']"
     ]
 
 
@@ -340,15 +344,6 @@ def test_a_catalog_a_load_can_reach_reports_nothing_without_a_dataset(monkeypatc
     monkeypatch.delenv("ALTERTABLE_SCHEMA")
 
     assert verify_catalog(**DESTINATION_OPTIONS) == []
-
-
-def test_a_catalog_that_is_not_attached_names_the_ones_that_are(server: FakeServer) -> None:
-    server.catalogs = {"analytics": False, "staging": False}
-
-    assert verify_catalog(**DESTINATION_OPTIONS) == [
-        "catalog 'lakehouse' is not attached to altertable.test, "
-        "which serves ['analytics', 'staging']"
-    ]
 
 
 def test_a_read_only_catalog_is_reported(server: FakeServer) -> None:
