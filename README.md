@@ -116,12 +116,19 @@ def pipeline(tmp_path):
     )
 
 
-def test_reloading_contacts_does_not_duplicate_them(pipeline):
-    pipeline.run(contacts())
+def test_an_updated_contact_replaces_the_stored_one(pipeline):
+    new_email = "ada.lovelace@example.com"
+    updated_contact = (
+        contacts()
+        .add_filter(lambda contact: contact["id"] == 1)
+        .add_map(lambda contact: contact | {"email": new_email, "lastmodifieddate": 200})
+    )
     pipeline.run(contacts())
 
-    ids = pipeline.dataset().contacts.select("id").order_by("id").fetchall()
-    assert ids == [(1,), (2,)]
+    pipeline.run(updated_contact)
+
+    stored_contacts = pipeline.dataset().contacts.select("id", "email").order_by("id").fetchall()
+    assert stored_contacts == [(1, new_email), (2, "grace@example.com")]
 ```
 
 - Settings passed to `altertable(...)` override environment variables and `.dlt/secrets.toml`, so
