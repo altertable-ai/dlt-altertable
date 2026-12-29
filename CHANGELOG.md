@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.6](https://github.com/altertable-ai/dlt-altertable/compare/dlt-altertable-v0.2.5...dlt-altertable-v0.2.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* tell lakehouse catalogs from DuckDB databases in verify_catalog ([#55](https://github.com/altertable-ai/dlt-altertable/issues/55)) ([39a5de6](https://github.com/altertable-ai/dlt-altertable/commit/39a5de6a35249c49d66fb1e33f597a5cb9cd6439))
+
+
+### Documentation
+
+* recommend altertable-mock for testing pipelines ([#53](https://github.com/altertable-ai/dlt-altertable/issues/53)) ([d427128](https://github.com/altertable-ai/dlt-altertable/commit/d427128341381e625036cf26ef302d4a39f46abc))
+
 ## [0.2.5](https://github.com/altertable-ai/dlt-altertable/compare/dlt-altertable-v0.2.4...dlt-altertable-v0.2.5) (2026-12-14)
 
 
